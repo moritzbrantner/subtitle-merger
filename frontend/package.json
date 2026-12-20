@@ -11,21 +11,21 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@moenarch/editor-core": "github:moritzbrantner/editor-core#12de038073818cbdd08c23665643e629f721ff26",
-    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#80c53cc256c7d8a130c89ca63971c43798f5fb0d",
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#e238e171c27e7dafb7db085430a19ebf67f8fb1b",
+    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#c0ba59d566b66ba5fba7039bc593f022b1d8efa6",
     "@moritzbrantner/ui": "^1.1.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.3.3",
-    "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.1.2",
-    "oxlint": "1.89.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "oxlint": "1.95.0",
     "typescript": "6.0.3",
-    "vite": "8.3.4",
+    "vite": "8.4.0",
     "vitest": "4.1.12"
   }
 }

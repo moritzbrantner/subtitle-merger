@@ -3,7 +3,6 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "packageManager": "bun@1.4.3",
   "workspaces": [
     "frontend"
   ],
@@ -39,7 +38,7 @@
     "prepare:browser-transcription": "node scripts/prepare-browser-transcription.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.65.1"
   },
   "overrides": {
     "@moritzbrantner/ui": "1.1.0"
