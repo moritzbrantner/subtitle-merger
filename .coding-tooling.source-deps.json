@@ -8,7 +8,7 @@
     "repositories": [
       {
         "git": "https://github.com/moritzbrantner/editor-core.git",
-        "rev": "1a52e27ddacc5daa8b39713e9de8edd1c498c640",
+        "rev": "498ec3099a19444641bd9cfd9aff63a11dada813",
         "localPath": ".source/editor-core",
         "packages": [
           {
@@ -18,7 +18,7 @@
       },
       {
         "git": "https://github.com/moritzbrantner/timeline-editor.git",
-        "rev": "716eb6b5c4a66a18c57e5d0507fdfdcd3a3a89f5",
+        "rev": "757aa225a5e32f21f30ce1d730428ed7ceba6511",
         "localPath": ".source/timeline-editor",
         "packages": [
           {
