@@ -161,6 +161,35 @@ Read this section first. Open the linked managed source when a rule is relevant,
 - **RUST-003 — Do not clone merely to satisfy the borrow checker** — Treat unnecessary cloning as a signal to inspect ownership boundaries first. ([details](modules/rust/technologies/rust/README.md))
 - **VITEST-001 — Separate execution kinds with names and scripts** — Keep tests at their dependency scope; encode kind in filenames such as .unit.test.ts, .integration.test.ts, or .bench.ts. ([details](modules/vitest/technologies/tooling/vitest/README.md))
 - **VITEST-002 — Do not commit focused or silently disabled tests** — Focused tests such as `test.only`/`describe.only` fail deterministic verification. ([details](modules/vitest/technologies/tooling/vitest/README.md))
+- **DEP-001 — Keep publication out of ordinary development** — Develop cross-repository changes against source revisions rather than publishing packages to unblock feature work. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-002 — Version bumps belong to release work** — Keep package versions compatible during source-development work when possible. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-003 — Bound cross-repository task expansion by ownership** — A normal implementation task may cross repository boundaries when each changed repository owns a necessary part of the same capability or contract. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-004 — Require a reason for a new independently versioned package** — Add functionality to an existing coherent package by default. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-005 — Separate development proof from release proof** — Source-mode checks prove that the working source graph is correct. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-006 — Publish frontend packages only for real external consumers** — Keep application-local JavaScript or TypeScript packages source-local. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-007 — Keep private source graphs local to the coding workspace** — For private cross-repository dependencies, prefer exact sibling repositories or worktrees owned by the outer coding workspace rather than authenticated Git fallback inside the dependency resolver. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-008 — Keep repository dependencies directional** — Put broadly reusable contracts and primitives below the domain repositories that consume them. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-009 — Depend on capability surfaces, not upstream topology** — Consume the smallest stable public surface that represents the required capability. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-010 — Give every versioned package one canonical owner** — A versioned package or crate must have one canonical repository responsible for source changes, compatibility, tests, and releases. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-011 — Treat source overrides as development mechanics** — Exact source overrides may substitute unpublished revisions during cross-repository development, but they must preserve the intended public dependency direction. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-012 — Let maintained dependencies advance** — Applications, internal tooling, and other leaf deliverables may follow current compatible releases without exact version pins. Do not add a fleet-wide exact-version requirement. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-013 — Make dependency changes explicit transactions** — Install and verification commands follow the repository's declared dependency strategy. When it uses a committed lockfile, ordinary checks should not silently rewrite it. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-014 — Keep production dependency graphs acyclic by default** — Production package, module, project, and repository dependency graphs should be acyclic where the ecosystem can model and verify the relationship. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-015 — Centralize automated dependency update policy** — Use Renovate as the canonical routine dependency-update engine for repositories adopting these conventions. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-016 — Choose distribution by source ownership** — When upstream remains responsible for implementation changes, compatibility, fixes, and releases, consume the capability through the ecosystem's normal package or dependency mechanism. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **DEP-017 — Prove dependency ranges as a clean consumer** — Treat the repository's locked development graph, the minimum compatibility point declared by peer ranges, and a fresh registry resolution as three different pieces of evidence. ([details](modules/dependencies/conventions/dependencies/README.md))
+- **ENV-001 — Keep irreplaceable development state outside disposable containers** — Containers provide reproducible execution, not source, Git, credentials, worktrees, or agent-session state. ([details](modules/environment/conventions/environment/README.md))
+- **ENV-002 — Use one canonical local service topology when services are required** — When a repository requires multiple local services or a reproducible service topology, define one canonical Docker Compose topology and reuse it across development and tests. ([details](modules/environment/conventions/environment/README.md))
+- **ENV-003 — .env.example is the committed environment contract** — Keep .env local and uncommitted; commit a secret-free .env.example covering supported setup. ([details](modules/environment/conventions/environment/README.md))
+- **ENV-004 — Trust the declared CI environment** — Use the repository's ordinary setup and build or test commands. Trust the hosted runner and installed tools unless a concrete failure points to the environment. ([details](modules/environment/conventions/environment/README.md))
+- **GIT-001 — Every agent run has an explicit baseline** — Define the source-of-truth starting point; do not assume a local or remote ref is current. ([details](modules/git/conventions/git/README.md))
+- **GIT-002 — Separate implementation from publishing** — Implementation produces candidate changes; integration, pushing, merging, and publishing are separate steps. ([details](modules/git/conventions/git/README.md))
+- **GIT-003 — Use tiered local hooks without duplicating validation logic** — Pre-commit runs only very fast deterministic checks such as format checks, linting, schema/config validation, forbidden-pattern checks, and secret scanning. ([details](modules/git/conventions/git/README.md))
+- **GIT-004 — Keep CI actions current** — Use maintained upstream release tags for external GitHub Actions and the current branch for shared in-house reusable workflows when their interface is compatible. ([details](modules/git/conventions/git/README.md))
+- **GIT-005 — Use repository checks as reported by GitHub** — Run relevant code checks through the repository's normal local or GitHub CI paths. Do not add a second exact-head validation workflow, receipt, or runner-identity check solely to re-prove GitHub's check association. ([details](modules/git/conventions/git/README.md))
+- **GIT-006 — Agents integrate their own green changes** — Executable implementation changes use a branch named `agent/<short-topic>`; open a PR and merge only after applicable repository checks pass. ([details](modules/git/conventions/git/README.md))
+- **GIT-007 — Commit in small, focused steps** — Each commit makes one coherent change and has a message that states that change. ([details](modules/git/conventions/git/README.md))
+- **GIT-008 — Keep active task branches current without rewriting shared work** — Refresh the integration target before starting or resuming work. Rebase an agent-owned task branch onto its actual current integration target when behind and before final integration validation, unless the repository or a dependent branch requires another integration strategy. ([details](modules/git/conventions/git/README.md))
 
 ## Installed modules
 
@@ -231,6 +260,19 @@ Read this section first. Open the linked managed source when a rule is relevant,
 - [modules/vitest/technologies/tooling/vitest/README.md](modules/vitest/technologies/tooling/vitest/README.md)
 - [modules/vitest/technologies/tooling/vitest/VITEST-001.json](modules/vitest/technologies/tooling/vitest/VITEST-001.json)
 - [modules/vitest/technologies/tooling/vitest/VITEST-002.json](modules/vitest/technologies/tooling/vitest/VITEST-002.json)
+
+### dependencies
+
+- [modules/dependencies/conventions/dependencies/README.md](modules/dependencies/conventions/dependencies/README.md)
+
+### environment
+
+- [modules/environment/conventions/environment/README.md](modules/environment/conventions/environment/README.md)
+- [modules/environment/conventions/environment/ENV-003.json](modules/environment/conventions/environment/ENV-003.json)
+
+### git
+
+- [modules/git/conventions/git/README.md](modules/git/conventions/git/README.md)
 
 ## Companion configuration assets
 

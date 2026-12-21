@@ -8,7 +8,10 @@
     "rust",
     "typescript",
     "vite",
-    "vitest"
+    "vitest",
+    "dependencies",
+    "environment",
+    "git"
   ],
   "resolvedModules": [
     "base",
@@ -21,7 +24,10 @@
     "playwright",
     "rust",
     "vite",
-    "vitest"
+    "vitest",
+    "dependencies",
+    "environment",
+    "git"
   ],
   "files": {
     "modules/base/principles/README.md": "2174a9180636a7a97eee325179290d9e3c0400c6c8a67e2112d5d4536c8e740f",
@@ -66,7 +72,11 @@
     "modules/vitest/technologies/tooling/vitest/README.md": "62446fac11bb754c26266178327c4f2c8f69774fa37338b0bd10a2b007aa8ca6",
     "modules/vitest/technologies/tooling/vitest/VITEST-001.json": "2a550e6774955139569dc79f5abe15bc145cd7dba85a1d4e8bff6a3763ad6f84",
     "modules/vitest/technologies/tooling/vitest/VITEST-002.json": "fb763c9028dfe32f41917d12bd409882c38669203ba9137a3fac31a19bdb91d1",
+    "modules/dependencies/conventions/dependencies/README.md": "0406517f223bec40b3ff29cff7fabe1c346b0d44b3d0ae2d905e4526f67f4ae3",
+    "modules/environment/conventions/environment/README.md": "ba0d7ae578934cd6ff599108c97632594203a0a5ee6febadb786653852dab136",
+    "modules/environment/conventions/environment/ENV-003.json": "00cd5d367701829437017c6c3a31801f614f00d151e90fd3653ee54f3235ecd9",
+    "modules/git/conventions/git/README.md": "bff831cab2761407c74704d67f660f566cb7977a38aa2634b1b69f98e38d160e",
     "configurations.json": "55aa39679c6f3b2e00f8e75600677c366603e1ae8153cb733ceb06461540dfd7",
-    "index.md": "8b25ac52671ae6cc22961a3f8e8910d2b7373b8dbb610abd52d4bccac768ecc1"
+    "index.md": "75d3e6abc4810e4a5fd57f28ddf821d804e4a6f84bcff571bbed73cfc30ec5d5"
   }
 }

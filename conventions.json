@@ -9,6 +9,9 @@
     "rust",
     "typescript",
     "vite",
-    "vitest"
+    "vitest",
+    "dependencies",
+    "environment",
+    "git"
   ]
 }
