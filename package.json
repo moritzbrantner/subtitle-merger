@@ -41,9 +41,11 @@
     "@playwright/test": "1.65.1"
   },
   "overrides": {
-    "@moritzbrantner/ui": "1.1.0"
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#982ece206f538ee8cc708c2964828fa3300f8ad4",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#ba5b5b81e997fa7e43250c27291a62ff0fd31211"
   },
   "trustedDependencies": [
-    "@moenarch/editor-core"
+    "@moenarch/editor-core",
+    "@moritzbrantner/ui"
   ]
 }
