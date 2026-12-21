@@ -1,4 +1,4 @@
-use super::document::{parse_document, DocumentFormat};
+use super::document::{DocumentFormat, parse_document};
 use super::source_rewrite::serialize_edited_document;
 use super::{push_json_string, return_json};
 
@@ -48,7 +48,9 @@ impl<'a> Reader<'a> {
     fn blob(&mut self, max_len: usize, label: &str) -> Result<&'a [u8], String> {
         let len = self.u32()? as usize;
         if len > max_len {
-            return Err(format!("{label} exceeds the supported drift-correction size."));
+            return Err(format!(
+                "{label} exceeds the supported drift-correction size."
+            ));
         }
         self.take(len)
     }
@@ -119,7 +121,9 @@ fn transformed_time(
         .ok_or_else(|| "Drift-correction arithmetic overflowed.".to_string())?;
     let transformed = quantize_nearest(transformed, quantum_ms)?;
     if transformed < 0 || transformed > i128::from(u64::MAX) {
-        return Err("Drift correction would move subtitle timing outside the supported range.".into());
+        return Err(
+            "Drift correction would move subtitle timing outside the supported range.".into(),
+        );
     }
     Ok(transformed as u64)
 }
@@ -136,7 +140,9 @@ fn validate_anchors(anchors: DriftAnchors, quantum_ms: u64) -> Result<(), String
         return Err("The second source anchor must be later than the first source anchor.".into());
     }
     if anchors.expected_end_ms <= anchors.expected_start_ms {
-        return Err("The second expected anchor must be later than the first expected anchor.".into());
+        return Err(
+            "The second expected anchor must be later than the first expected anchor.".into(),
+        );
     }
     if quantum_ms > 1
         && (anchors.expected_start_ms % quantum_ms != 0
@@ -234,8 +240,8 @@ pub unsafe extern "C" fn correct_subtitle_drift(ptr: u32, len: u32) -> u64 {
         unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }
     };
 
-    let result = parse_request(bytes)
-        .and_then(|(source, anchors)| apply_drift_correction(source, anchors));
+    let result =
+        parse_request(bytes).and_then(|(source, anchors)| apply_drift_correction(source, anchors));
     return_json(match result {
         Ok(content) => success_json(&content),
         Err(message) => error_json(&message),
@@ -266,9 +272,18 @@ mod tests {
         let output = apply_drift_correction(source, anchors(1_000, 1_200, 9_000, 10_000)).unwrap();
         let reparsed = parse_document(output.as_bytes());
 
-        assert_eq!((reparsed.cues[0].start_ms, reparsed.cues[0].end_ms), (1_200, 2_300));
-        assert_eq!((reparsed.cues[1].start_ms, reparsed.cues[1].end_ms), (5_600, 6_700));
-        assert_eq!((reparsed.cues[2].start_ms, reparsed.cues[2].end_ms), (10_000, 11_100));
+        assert_eq!(
+            (reparsed.cues[0].start_ms, reparsed.cues[0].end_ms),
+            (1_200, 2_300)
+        );
+        assert_eq!(
+            (reparsed.cues[1].start_ms, reparsed.cues[1].end_ms),
+            (5_600, 6_700)
+        );
+        assert_eq!(
+            (reparsed.cues[2].start_ms, reparsed.cues[2].end_ms),
+            (10_000, 11_100)
+        );
     }
 
     #[test]
@@ -328,7 +343,8 @@ mod tests {
     #[test]
     fn refuses_lossy_source_documents() {
         let source = b"1\n00:00:01,000 --> 00:00:02,000\nKeep\n\nbroken block\n";
-        let error = apply_drift_correction(source, anchors(1_000, 1_100, 2_000, 2_100)).unwrap_err();
+        let error =
+            apply_drift_correction(source, anchors(1_000, 1_100, 2_000, 2_100)).unwrap_err();
         assert!(error.contains("cannot be drift-corrected losslessly"));
     }
 

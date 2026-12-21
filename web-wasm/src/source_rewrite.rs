@@ -1,4 +1,4 @@
-use super::document::{serialize_document, DocumentFormat, SubtitleDocument};
+use super::document::{DocumentFormat, SubtitleDocument, serialize_document};
 use super::{decode_text, parse_timestamp};
 
 pub(super) fn serialize_edited_document(
@@ -28,7 +28,9 @@ pub(super) fn serialize_split_document(
 
     match document.format.clone() {
         DocumentFormat::Srt => replace_timed_block_with_pair(&source, &canonical, cue_index, false),
-        DocumentFormat::WebVtt => replace_timed_block_with_pair(&source, &canonical, cue_index, true),
+        DocumentFormat::WebVtt => {
+            replace_timed_block_with_pair(&source, &canonical, cue_index, true)
+        }
         DocumentFormat::Ass | DocumentFormat::Ssa => {
             replace_dialogue_line_with_pair(&source, &canonical, cue_index)
         }
@@ -82,10 +84,12 @@ fn replace_timed_block_with_pair(
 ) -> Result<String, String> {
     let source_range = timed_block_range(source, cue_index, webvtt)
         .ok_or_else(|| "Could not locate the split cue in the source document.".to_string())?;
-    let first = timed_block_range(canonical, cue_index, webvtt)
-        .ok_or_else(|| "Could not locate the first split cue in the serialized document.".to_string())?;
-    let second = timed_block_range(canonical, cue_index + 1, webvtt)
-        .ok_or_else(|| "Could not locate the second split cue in the serialized document.".to_string())?;
+    let first = timed_block_range(canonical, cue_index, webvtt).ok_or_else(|| {
+        "Could not locate the first split cue in the serialized document.".to_string()
+    })?;
+    let second = timed_block_range(canonical, cue_index + 1, webvtt).ok_or_else(|| {
+        "Could not locate the second split cue in the serialized document.".to_string()
+    })?;
     let replacement = format!(
         "{}\n\n{}",
         &canonical[first.0..first.1],
@@ -101,10 +105,12 @@ fn merge_timed_blocks(
     cue_index: usize,
     webvtt: bool,
 ) -> Result<String, String> {
-    let first = timed_block_range(source, cue_index, webvtt)
-        .ok_or_else(|| "Could not locate the first merged cue in the source document.".to_string())?;
-    let second = timed_block_range(source, cue_index + 1, webvtt)
-        .ok_or_else(|| "Could not locate the second merged cue in the source document.".to_string())?;
+    let first = timed_block_range(source, cue_index, webvtt).ok_or_else(|| {
+        "Could not locate the first merged cue in the source document.".to_string()
+    })?;
+    let second = timed_block_range(source, cue_index + 1, webvtt).ok_or_else(|| {
+        "Could not locate the second merged cue in the source document.".to_string()
+    })?;
     let merged = timed_block_range(canonical, cue_index, webvtt)
         .ok_or_else(|| "Could not locate the merged cue in the serialized document.".to_string())?;
     let second_end = extend_through_separator(source, second.1, "\n\n");
@@ -154,10 +160,12 @@ fn replace_dialogue_line(
     canonical: &str,
     cue_index: usize,
 ) -> Result<String, String> {
-    let source_range = dialogue_line_range(source, cue_index)
-        .ok_or_else(|| "Could not locate the edited ASS/SSA cue in the source document.".to_string())?;
-    let canonical_range = dialogue_line_range(canonical, cue_index)
-        .ok_or_else(|| "Could not locate the edited ASS/SSA cue in the serialized document.".to_string())?;
+    let source_range = dialogue_line_range(source, cue_index).ok_or_else(|| {
+        "Could not locate the edited ASS/SSA cue in the source document.".to_string()
+    })?;
+    let canonical_range = dialogue_line_range(canonical, cue_index).ok_or_else(|| {
+        "Could not locate the edited ASS/SSA cue in the serialized document.".to_string()
+    })?;
 
     Ok(replace_range(
         source,
@@ -171,12 +179,15 @@ fn replace_dialogue_line_with_pair(
     canonical: &str,
     cue_index: usize,
 ) -> Result<String, String> {
-    let source_range = dialogue_line_range(source, cue_index)
-        .ok_or_else(|| "Could not locate the split ASS/SSA cue in the source document.".to_string())?;
-    let first = dialogue_line_range(canonical, cue_index)
-        .ok_or_else(|| "Could not locate the first split ASS/SSA cue in the serialized document.".to_string())?;
-    let second = dialogue_line_range(canonical, cue_index + 1)
-        .ok_or_else(|| "Could not locate the second split ASS/SSA cue in the serialized document.".to_string())?;
+    let source_range = dialogue_line_range(source, cue_index).ok_or_else(|| {
+        "Could not locate the split ASS/SSA cue in the source document.".to_string()
+    })?;
+    let first = dialogue_line_range(canonical, cue_index).ok_or_else(|| {
+        "Could not locate the first split ASS/SSA cue in the serialized document.".to_string()
+    })?;
+    let second = dialogue_line_range(canonical, cue_index + 1).ok_or_else(|| {
+        "Could not locate the second split ASS/SSA cue in the serialized document.".to_string()
+    })?;
     let replacement = format!(
         "{}\n{}",
         &canonical[first.0..first.1],
@@ -186,17 +197,16 @@ fn replace_dialogue_line_with_pair(
     Ok(replace_range(source, source_range, &replacement))
 }
 
-fn merge_dialogue_lines(
-    source: &str,
-    canonical: &str,
-    cue_index: usize,
-) -> Result<String, String> {
-    let first = dialogue_line_range(source, cue_index)
-        .ok_or_else(|| "Could not locate the first merged ASS/SSA cue in the source document.".to_string())?;
-    let second = dialogue_line_range(source, cue_index + 1)
-        .ok_or_else(|| "Could not locate the second merged ASS/SSA cue in the source document.".to_string())?;
-    let merged = dialogue_line_range(canonical, cue_index)
-        .ok_or_else(|| "Could not locate the merged ASS/SSA cue in the serialized document.".to_string())?;
+fn merge_dialogue_lines(source: &str, canonical: &str, cue_index: usize) -> Result<String, String> {
+    let first = dialogue_line_range(source, cue_index).ok_or_else(|| {
+        "Could not locate the first merged ASS/SSA cue in the source document.".to_string()
+    })?;
+    let second = dialogue_line_range(source, cue_index + 1).ok_or_else(|| {
+        "Could not locate the second merged ASS/SSA cue in the source document.".to_string()
+    })?;
+    let merged = dialogue_line_range(canonical, cue_index).ok_or_else(|| {
+        "Could not locate the merged ASS/SSA cue in the serialized document.".to_string()
+    })?;
     let second_end = extend_through_separator(source, second.1, "\n");
     let between = &source[first.1..second.0];
     let replacement = format!("{}{}", &canonical[merged.0..merged.1], between);

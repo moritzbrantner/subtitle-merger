@@ -1,4 +1,4 @@
-use super::document::{parse_document, DocumentCue, SubtitleDocument};
+use super::document::{DocumentCue, SubtitleDocument, parse_document};
 use super::{push_json_string, return_json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +77,10 @@ fn normalized_visible_text(cue: &DocumentCue) -> String {
         .to_lowercase()
 }
 
-fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec<QualityDiagnostic> {
+fn analyze_document(
+    document: &SubtitleDocument,
+    profile: QualityProfile,
+) -> Vec<QualityDiagnostic> {
     let mut diagnostics = Vec::new();
 
     for (cue_index, cue) in document.cues.iter().enumerate() {
@@ -88,7 +91,10 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                 severity: "warning",
                 cue_index,
                 related_cue_index: None,
-                message: format!("Duration is {duration_ms} ms; the profile minimum is {} ms.", profile.min_duration_ms),
+                message: format!(
+                    "Duration is {duration_ms} ms; the profile minimum is {} ms.",
+                    profile.min_duration_ms
+                ),
             });
         }
         if duration_ms > profile.max_duration_ms {
@@ -97,7 +103,10 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                 severity: "warning",
                 cue_index,
                 related_cue_index: None,
-                message: format!("Duration is {duration_ms} ms; the profile maximum is {} ms.", profile.max_duration_ms),
+                message: format!(
+                    "Duration is {duration_ms} ms; the profile maximum is {} ms.",
+                    profile.max_duration_ms
+                ),
             });
         }
 
@@ -112,7 +121,12 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                 severity: "warning",
                 cue_index,
                 related_cue_index: None,
-                message: format!("Reading speed is {}.{} characters/s; the profile maximum is {} characters/s.", tenths / 10, tenths % 10, profile.max_characters_per_second),
+                message: format!(
+                    "Reading speed is {}.{} characters/s; the profile maximum is {} characters/s.",
+                    tenths / 10,
+                    tenths % 10,
+                    profile.max_characters_per_second
+                ),
             });
         }
 
@@ -123,17 +137,28 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                 severity: "warning",
                 cue_index,
                 related_cue_index: None,
-                message: format!("Cue has {} lines; the profile maximum is {}.", lines.len(), profile.max_lines),
+                message: format!(
+                    "Cue has {} lines; the profile maximum is {}.",
+                    lines.len(),
+                    profile.max_lines
+                ),
             });
         }
-        let longest_line = lines.iter().map(|line| line.trim().chars().count()).max().unwrap_or_default();
+        let longest_line = lines
+            .iter()
+            .map(|line| line.trim().chars().count())
+            .max()
+            .unwrap_or_default();
         if longest_line > profile.max_characters_per_line as usize {
             diagnostics.push(QualityDiagnostic {
                 code: "line-too-long",
                 severity: "warning",
                 cue_index,
                 related_cue_index: None,
-                message: format!("Longest line has {longest_line} characters; the profile maximum is {}.", profile.max_characters_per_line),
+                message: format!(
+                    "Longest line has {longest_line} characters; the profile maximum is {}.",
+                    profile.max_characters_per_line
+                ),
             });
         }
         if has_suspicious_whitespace(&lines) {
@@ -142,7 +167,9 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                 severity: "warning",
                 cue_index,
                 related_cue_index: None,
-                message: "Cue contains leading/trailing, repeated, tab, or non-breaking whitespace.".into(),
+                message:
+                    "Cue contains leading/trailing, repeated, tab, or non-breaking whitespace."
+                        .into(),
             });
         }
     }
@@ -165,7 +192,10 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                 severity: "warning",
                 cue_index,
                 related_cue_index: Some(cue_index + 1),
-                message: format!("The following cue starts {} ms before this cue ends.", cue.end_ms - next.start_ms),
+                message: format!(
+                    "The following cue starts {} ms before this cue ends.",
+                    cue.end_ms - next.start_ms
+                ),
             });
         } else {
             let gap_ms = next.start_ms - cue.end_ms;
@@ -175,7 +205,10 @@ fn analyze_document(document: &SubtitleDocument, profile: QualityProfile) -> Vec
                     severity: "warning",
                     cue_index,
                     related_cue_index: Some(cue_index + 1),
-                    message: format!("Gap to the following cue is {gap_ms} ms; the profile minimum is {} ms.", profile.min_gap_ms),
+                    message: format!(
+                        "Gap to the following cue is {gap_ms} ms; the profile minimum is {} ms.",
+                        profile.min_gap_ms
+                    ),
                 });
             }
         }
@@ -223,7 +256,10 @@ fn quality_report_json(document: &SubtitleDocument) -> String {
     let diagnostics = analyze_document(document, profile);
     let mut output = String::from("{\"profile\":");
     push_profile_json(&mut output, profile);
-    output.push_str(&format!(",\"analyzedCueCount\":{},\"diagnostics\":[", document.cues.len()));
+    output.push_str(&format!(
+        ",\"analyzedCueCount\":{},\"diagnostics\":[",
+        document.cues.len()
+    ));
     for (index, diagnostic) in diagnostics.iter().enumerate() {
         if index > 0 {
             output.push(',');
@@ -243,10 +279,17 @@ fn error_json(message: &str) -> String {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn analyze_subtitle_quality(ptr: u32, len: u32) -> u64 {
-    let bytes = if ptr == 0 || len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) } };
+    let bytes = if ptr == 0 || len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }
+    };
     let document = parse_document(bytes);
     if !document.warnings.is_empty() {
-        return return_json(error_json(&format!("Quality analysis requires a lossless source document: {}", document.warnings.join(" "))));
+        return return_json(error_json(&format!(
+            "Quality analysis requires a lossless source document: {}",
+            document.warnings.join(" ")
+        )));
     }
     return_json(quality_report_json(&document))
 }
@@ -257,7 +300,10 @@ mod tests {
 
     fn codes(input: &str) -> Vec<&'static str> {
         let document = parse_document(input.as_bytes());
-        analyze_document(&document, GENERAL_READABLE_V1).into_iter().map(|diagnostic| diagnostic.code).collect()
+        analyze_document(&document, GENERAL_READABLE_V1)
+            .into_iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect()
     }
 
     #[test]
@@ -284,7 +330,8 @@ mod tests {
 
     #[test]
     fn formatting_tags_do_not_inflate_readability_character_counts() {
-        let input = "1\n00:00:00,000 --> 00:00:02,000\n<i>1234567890123456789012345678901234567890</i>\n";
+        let input =
+            "1\n00:00:00,000 --> 00:00:02,000\n<i>1234567890123456789012345678901234567890</i>\n";
         let findings = codes(input);
         assert!(!findings.contains(&"line-too-long"));
         assert!(!findings.contains(&"reading-speed-high"));

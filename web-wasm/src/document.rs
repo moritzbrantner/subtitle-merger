@@ -89,7 +89,9 @@ fn normalize_newlines(text: &str) -> String {
 }
 
 fn split_blocks(text: &str) -> impl Iterator<Item = &str> {
-    text.split("\n\n").map(str::trim).filter(|block| !block.is_empty())
+    text.split("\n\n")
+        .map(str::trim)
+        .filter(|block| !block.is_empty())
 }
 
 fn parse_timing_with_settings(line: &str) -> Option<(u64, u64, String)> {
@@ -112,7 +114,8 @@ fn parse_srt_document(text: &str) -> SubtitleDocument {
                 .push("Skipped an SRT block without a timing line.".into());
             continue;
         };
-        let Some((start_ms, end_ms, settings)) = parse_timing_with_settings(lines[timing_index]) else {
+        let Some((start_ms, end_ms, settings)) = parse_timing_with_settings(lines[timing_index])
+        else {
             document.warnings.push(format!(
                 "Skipped an SRT cue with invalid timing: {}",
                 lines[timing_index]
@@ -177,7 +180,8 @@ fn parse_webvtt_document(text: &str) -> SubtitleDocument {
                 .push("Skipped a WebVTT block without a timing line.".into());
             continue;
         };
-        let Some((start_ms, end_ms, settings)) = parse_timing_with_settings(lines[timing_index]) else {
+        let Some((start_ms, end_ms, settings)) = parse_timing_with_settings(lines[timing_index])
+        else {
             document.warnings.push(format!(
                 "Skipped a WebVTT cue with invalid timing: {}",
                 lines[timing_index]
@@ -214,8 +218,7 @@ fn parse_webvtt_document(text: &str) -> SubtitleDocument {
 
 fn default_ass_format() -> Vec<String> {
     [
-        "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV",
-        "Effect", "Text",
+        "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text",
     ]
     .into_iter()
     .map(str::to_string)
@@ -287,7 +290,11 @@ fn parse_ass_document(text: &str) -> SubtitleDocument {
         let start_index = field_index(&fields, "Start", 1);
         let end_index = field_index(&fields, "End", 2);
         let text_index = field_index(&fields, "Text", fields.len().saturating_sub(1));
-        let needed = fields.len().max(text_index + 1).max(end_index + 1).max(start_index + 1);
+        let needed = fields
+            .len()
+            .max(text_index + 1)
+            .max(end_index + 1)
+            .max(start_index + 1);
         let values: Vec<String> = value.splitn(needed, ',').map(str::to_string).collect();
         if values.len() <= start_index || values.len() <= end_index || values.len() <= text_index {
             document
@@ -562,7 +569,8 @@ mod tests {
 
     #[test]
     fn srt_roundtrip_preserves_identifier_settings_and_text() {
-        let input = "42\n00:00:01,250 --> 00:00:03,500 X1:10 X2:200\nHello <i>world</i>\nsecond line\n";
+        let input =
+            "42\n00:00:01,250 --> 00:00:03,500 X1:10 X2:200\nHello <i>world</i>\nsecond line\n";
         let (first, second, serialized) = roundtrip(input);
         assert_eq!(first.format, DocumentFormat::Srt);
         assert_eq!(first.cues, second.cues);
