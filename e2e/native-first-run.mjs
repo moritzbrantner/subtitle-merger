@@ -236,7 +236,10 @@ async function generate(stage, videoPath, env, targetLanguage = '', sourceLangua
       result.translation = translated
     }
     await expect(page.getByRole('button', { name: 'Generate subtitles', exact: true })).toBeEnabled({ timeout: 10000 })
-    await expect(page.locator(`[data-slot="timeline-editor-clip"][role="button"][aria-label="Subtitles — ${sourceLanguage.toUpperCase()}"]`)).toBeVisible()
+    const subtitleClip = page
+      .locator('[data-slot="timeline-editor-clip"]')
+      .and(page.getByRole('button', { name: `Subtitles — ${sourceLanguage.toUpperCase()}`, exact: true }))
+    await expect(subtitleClip).toBeVisible()
     await page.screenshot({ path: path.join(evidence, `${stage}-editor.png`), fullPage: true })
     const exports = [{ label: `Subtitles — ${sourceLanguage.toUpperCase()}`, track: job.sourceTrack, suffix: 'source' }]
     if (targetLanguage) exports.push({ label: `Translation — ${targetLanguage.toUpperCase()}`, track: job.translationTrack, suffix: 'translation' })
