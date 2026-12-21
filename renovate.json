@@ -1,4 +1,21 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>moritzbrantner/coding-agent-conventions"]
+  "extends": [
+    "github>moritzbrantner/coding-agent-conventions"
+  ],
+  "packageRules": [
+    {
+      "description": "native-whisperx is a Cargo git dependency pinned by rev with version =0.1.14: Renovate looks that version up as a git tag, which native-whisperx does not have (tags are v-prefixed), so the lookup fails ('Package lookup failures'). Update the rev pin manually.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchDatasources": [
+        "git-refs"
+      ],
+      "matchPackageNames": [
+        "https://github.com/moritzbrantner/native-whisperx"
+      ],
+      "enabled": false
+    }
+  ]
 }
