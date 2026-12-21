@@ -55,6 +55,14 @@ bridge_source() {
 if [[ "$action" == "prepare" || "$action" == "activate" || "$action" == "verify-graph" ]]; then
   bridge_source "editor-core" "${EDITOR_CORE_SOURCE:-}" "$root/../editor-core"
   bridge_source "timeline-editor" "${TIMELINE_EDITOR_SOURCE:-}" "$root/../timeline-editor"
+
+  # Reuse the same checkout for Timeline's transitive graph. Leave existing
+  # paths untouched so verify-graph can diagnose a divergent checkout.
+  nested="$root/.source/timeline-editor/.source/editor-core"
+  if [[ -d "$root/.source/editor-core" && -f "$root/.source/timeline-editor/.coding-tooling.source-deps.json" && ! -e "$nested" && ! -L "$nested" ]]; then
+    mkdir -p "$(dirname "$nested")"
+    ln -s "$(cd "$root/.source/editor-core" && pwd -P)" "$nested"
+  fi
 fi
 
 if [[ -n "${CODING_TOOLING_DIR:-}" ]]; then
