@@ -87,7 +87,7 @@ function readJobPhase(record: Record<string, unknown>): SubtitleJobPhase {
 }
 
 function parseCue(value: unknown): GeneratedCue {
-  if (!isRecord(value)) throw new Error('Subtitle generation response has an invalid cue.')
+  if (!isRecord(value)) { throw new Error('Subtitle generation response has an invalid cue.') }
   const actor = value.actor
   if (actor !== undefined && actor !== null && typeof actor !== 'string') {
     throw new Error('Subtitle generation response has an invalid cue actor.')
@@ -101,7 +101,7 @@ function parseCue(value: unknown): GeneratedCue {
 }
 
 function parseTrack(value: unknown): GeneratedTrack | null {
-  if (value === null || value === undefined) return null
+  if (value === null || value === undefined) { return null }
   if (!isRecord(value) || typeof value.pivoted !== 'boolean' || !Array.isArray(value.cues)) {
     throw new Error('Subtitle generation response has an invalid track.')
   }
@@ -109,7 +109,7 @@ function parseTrack(value: unknown): GeneratedTrack | null {
 }
 
 export function parseSubtitleJob(value: unknown): SubtitleJob {
-  if (!isRecord(value)) throw new Error('Subtitle generation response is invalid.')
+  if (!isRecord(value)) { throw new Error('Subtitle generation response is invalid.') }
   return {
     jobId: readString(value, 'jobId'),
     sessionId: readString(value, 'sessionId'),
@@ -123,8 +123,8 @@ export function parseSubtitleJob(value: unknown): SubtitleJob {
 }
 
 export function parseSubtitleJobUpdate(value: unknown): SubtitleJobUpdate {
-  if (!isRecord(value)) throw new Error('Subtitle generation progress response is invalid.')
-  if ('jobId' in value) return { kind: 'snapshot', job: parseSubtitleJob(value) }
+  if (!isRecord(value)) { throw new Error('Subtitle generation progress response is invalid.') }
+  if ('jobId' in value) { return { kind: 'snapshot', job: parseSubtitleJob(value) } }
   const state = readJobState(value)
   const phase = readJobPhase(value)
   if (state !== 'running') {
@@ -136,8 +136,8 @@ export function parseSubtitleJobUpdate(value: unknown): SubtitleJobUpdate {
 async function readGenerationApiError(response: Response): Promise<string> {
   try {
     const value: unknown = await response.json()
-    if (isRecord(value) && typeof value.error === 'string' && value.error.length > 0) return value.error
-    if (isRecord(value) && typeof value.message === 'string' && value.message.length > 0) return value.message
+    if (isRecord(value) && typeof value.error === 'string' && value.error.length > 0) { return value.error }
+    if (isRecord(value) && typeof value.message === 'string' && value.message.length > 0) { return value.message }
   } catch {
     return response.statusText || 'Request failed.'
   }
@@ -149,10 +149,10 @@ export async function fetchGenerationPreflight(fetcher: Fetcher = fetch, signal?
   try {
     response = await fetcher('/api/generation-preflight', { signal })
   } catch (error) {
-    if (signal?.aborted) throw error
+    if (signal?.aborted) { throw error }
     throw new Error('Could not reach the local backend. Start Subtitle Merger with bun start and retry.')
   }
-  if (!response.ok) throw new Error(await readGenerationApiError(response))
+  if (!response.ok) { throw new Error(await readGenerationApiError(response)) }
   const value: unknown = await response.json()
   if (!isRecord(value) || typeof value.ready !== 'boolean' || typeof value.cacheDir !== 'string'
     || typeof value.modelDownloadsAutomatic !== 'boolean' || typeof value.diarizationAvailable !== 'boolean') {
@@ -168,12 +168,12 @@ export async function fetchGenerationPreflight(fetcher: Fetcher = fetch, signal?
 
 export async function cancelSubtitleJob(jobId: string, fetcher: Fetcher = fetch): Promise<void> {
   const response = await fetcher(`/api/subtitle-jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' })
-  if (!response.ok && response.status !== 404) throw new Error(await readGenerationApiError(response))
+  if (!response.ok && response.status !== 404) { throw new Error(await readGenerationApiError(response)) }
 }
 
 export async function deleteSubtitleSession(sessionId: string, fetcher: Fetcher = fetch): Promise<void> {
   const response = await fetcher(`/api/subtitle-sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
-  if (!response.ok && response.status !== 404) throw new Error(await readGenerationApiError(response))
+  if (!response.ok && response.status !== 404) { throw new Error(await readGenerationApiError(response)) }
 }
 
 export async function startSubtitleGeneration(
@@ -188,7 +188,7 @@ export async function startSubtitleGeneration(
     throw new Error('Speaker identification is not available in this build. Turn off Identify speakers and retry.')
   }
   const sessionResponse = await fetcher('/api/subtitle-sessions', { method: 'POST' })
-  if (!sessionResponse.ok) throw new Error(await readGenerationApiError(sessionResponse))
+  if (!sessionResponse.ok) { throw new Error(await readGenerationApiError(sessionResponse)) }
   const sessionValue: unknown = await sessionResponse.json()
   if (!isRecord(sessionValue) || typeof sessionValue.sessionId !== 'string') {
     throw new Error('Subtitle session response is invalid.')
@@ -203,19 +203,19 @@ export async function startSubtitleGeneration(
       form.set('mediaId', options.video.id)
     } else {
       const videoResponse = await fetcher(options.video.mediaUrl, { signal: options.signal })
-      if (!videoResponse.ok) throw new Error(await readGenerationApiError(videoResponse))
+      if (!videoResponse.ok) { throw new Error(await readGenerationApiError(videoResponse)) }
       const videoBlob = await videoResponse.blob()
       form.set('video', new File([videoBlob], options.video.filename, { type: options.video.mimeType || videoBlob.type }))
     }
-    if (options.sourceLanguage) form.set('sourceLanguage', options.sourceLanguage)
-    if (options.targetLanguage) form.set('targetLanguage', options.targetLanguage)
+    if (options.sourceLanguage) { form.set('sourceLanguage', options.sourceLanguage) }
+    if (options.targetLanguage) { form.set('targetLanguage', options.targetLanguage) }
     form.set('qualityProfile', 'balanced')
     form.set('diarize', String(options.diarize))
     options.signal?.throwIfAborted()
     // Receive the committed job ID even if the view is cancelled during POST.
     // The controller then cancels that exact server job instead of orphaning it.
     const response = await fetcher('/api/subtitle-jobs', { method: 'POST', body: form })
-    if (!response.ok) throw new Error(await readGenerationApiError(response))
+    if (!response.ok) { throw new Error(await readGenerationApiError(response)) }
     return parseSubtitleJob(await response.json())
   } catch (error) {
     // Cleanup is deliberately not tied to the aborted upload signal.
@@ -244,41 +244,45 @@ export function subscribeSubtitleJob(
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const close = () => {
-    if (closed) return
+    if (closed) { return }
     closed = true
     events.close()
     controller.abort()
-    if (timer !== undefined) clearTimeout(timer)
+    if (timer !== undefined) { clearTimeout(timer) }
   }
   const deliver = (update: SubtitleJobUpdate) => {
-    if (closed) return
+    if (closed) { return }
     onUpdate(update)
-    if (update.kind === 'snapshot' && isTerminalJob(update.job)) close()
+    if (update.kind === 'snapshot' && isTerminalJob(update.job)) { close() }
   }
   const poll = async () => {
     try {
       const response = await fetcher(url, { signal: controller.signal })
-      if (closed) return
+      if (closed) { return }
       if (response.status === 404 || response.status === 410) {
         close()
         options.onFatalError?.('The subtitle job is no longer available. The backend may have restarted; retry generation.')
         return
       }
-      if (!response.ok) throw new Error(await readGenerationApiError(response))
+      if (!response.ok) { throw new Error(await readGenerationApiError(response)) }
       deliver({ kind: 'snapshot', job: parseSubtitleJob(await response.json()) })
     } catch {
-      if (!closed) options.onProtocolError?.()
+      if (!closed) { options.onProtocolError?.() }
     }
-    if (!closed) timer = setTimeout(() => void poll(), 1000)
+    if (!closed) { timer = setTimeout(schedulePoll, 1000) }
+  }
+  // poll() handles its own failures; this only guards a throwing onProtocolError callback.
+  const schedulePoll = () => {
+    poll().catch(() => close())
   }
   const startPolling = () => {
-    if (closed || polling) return
+    if (closed || polling) { return }
     polling = true
     events.close()
-    void poll()
+    schedulePoll()
   }
   events.addEventListener('progress', (event) => {
-    if (closed || polling) return
+    if (closed || polling) { return }
     try {
       deliver(parseSubtitleJobUpdate(JSON.parse(event.data) as unknown))
     } catch {

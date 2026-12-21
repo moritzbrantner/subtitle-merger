@@ -2,16 +2,37 @@
   "schemaVersion": 1,
   "profile": "repository-foundation-v1",
   "tiers": {
-    "fast": ["lint", "build", "test:unit"],
-    "full": ["lint", "build", "test:unit", "test:e2e"]
+    "fast": ["format:check", "lint", "typecheck", "test:unit"],
+    "full": ["format:check", "lint", "typecheck", "build", "test:unit"],
+    "acceptance": ["test:e2e:smoke"],
+    "e2e": ["test:e2e"]
   },
-  "requiredCapabilities": ["lint", "build", "test:unit"],
-  "optionalCapabilities": ["test:e2e"],
+  "requiredCapabilities": ["format:check", "lint", "build", "test:unit"],
+  "optionalCapabilities": ["typecheck", "test:e2e:smoke", "test:e2e"],
   "capabilityCommands": {
     "subtitle-merger": {
-      "lint": ["bun", "run", "--cwd", "frontend", "lint"],
-      "test:unit": ["bash", "-lc", "bun run --cwd frontend test && cargo test --manifest-path backend/Cargo.toml"],
+      "format:check": ["cargo", "fmt", "--all", "--check"],
+      "lint": [
+        "bash",
+        "-c",
+        "bun run lint && cargo clippy --workspace --all-targets --locked -- -D warnings"
+      ],
+      "build": ["cargo", "build", "--workspace", "--locked"],
+      "test:unit": [
+        "bash",
+        "-c",
+        "bun run check:boundaries && bun run test:startup && cargo test --workspace --locked"
+      ],
+      "test:e2e:smoke": [
+        "bash",
+        "-c",
+        "bun run test:acceptance && bun run test:e2e:video-load"
+      ],
       "test:e2e": ["bun", "run", "test:e2e"]
+    },
+    "web-wasm": {
+      "format:check": ["cargo", "fmt", "--check"],
+      "lint": ["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"]
     }
   },
   "merge": {

@@ -27,7 +27,7 @@ export function GenerationPanel({
   useEffect(() => {
     const controller = new AbortController()
     void fetchGenerationPreflight(fetch, controller.signal).then(
-      (value) => { if (!controller.signal.aborted) setReadiness(value) },
+      (value) => { if (!controller.signal.aborted) { setReadiness(value) } },
       (error: unknown) => {
         if (!controller.signal.aborted) {
           setReadinessError(error instanceof Error ? error.message : messages.jobPhases.failed)

@@ -17,6 +17,16 @@ type AppHeaderProps = {
   onAppearanceChange: (appearance: Appearance) => void
 }
 
+const appearanceMessageKeys = {
+  system: 'appearanceSystem',
+  light: 'appearanceLight',
+  dark: 'appearanceDark',
+} as const satisfies Record<Appearance, keyof AppMessages>
+
+function appearanceLabel(appearance: Appearance, messages: AppMessages) {
+  return messages[appearanceMessageKeys[appearance]]
+}
+
 export function AppHeader({
   messages,
   locale,
@@ -94,11 +104,7 @@ export function AppHeader({
           >
             {appearances.map((candidate) => (
               <option key={candidate} value={candidate}>
-                {candidate === 'system'
-                  ? messages.appearanceSystem
-                  : candidate === 'light'
-                    ? messages.appearanceLight
-                    : messages.appearanceDark}
+                {appearanceLabel(candidate, messages)}
               </option>
             ))}
           </select>

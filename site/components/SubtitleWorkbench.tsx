@@ -214,7 +214,7 @@ export function SubtitleWorkbench() {
       return;
     }
 
-    setBusy(`Parsing ${files.length === 1 ? files[0].name : `${files.length} subtitle files`} with Rust/WASM…`);
+    setBusy(`Parsing ${files.length === 1 ? files[0]?.name : `${files.length} subtitle files`} with Rust/WASM…`);
     setError("");
 
     const imported: Track[] = [];
@@ -352,7 +352,13 @@ export function SubtitleWorkbench() {
         return current;
       }
       const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
+      const moved = next[index];
+      const displaced = next[target];
+      if (!moved || !displaced) {
+        return current;
+      }
+      next[index] = displaced;
+      next[target] = moved;
       return next;
     });
   }

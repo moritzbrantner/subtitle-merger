@@ -31,7 +31,10 @@ const DIARIZATION_AVAILABLE: bool = false;
 
 fn env_flag(name: &str) -> bool {
     env::var(name).is_ok_and(|value| {
-        matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
     })
 }
 
@@ -114,9 +117,18 @@ pub struct PreflightResponse {
 }
 
 enum NativeJobResult {
-    Completed { source_track: Track, translation_track: Option<Track>, message: String },
-    Cancelled { source_track: Option<Track> },
-    Failed { source_track: Option<Track>, message: String },
+    Completed {
+        source_track: Track,
+        translation_track: Option<Track>,
+        message: String,
+    },
+    Cancelled {
+        source_track: Option<Track>,
+    },
+    Failed {
+        source_track: Option<Track>,
+        message: String,
+    },
 }
 
 enum TranslationAttempt {
@@ -139,7 +151,9 @@ impl GenerationState {
         let model_cache_only = env_flag("SUBTITLE_MODEL_CACHE_ONLY");
         Self {
             inner: Arc::new(Mutex::new(Inner {
-                sessions: HashMap::new(), jobs: HashMap::new(), active_job: None,
+                sessions: HashMap::new(),
+                jobs: HashMap::new(),
+                active_job: None,
             })),
             cache_dir,
             max_upload_bytes,
@@ -151,7 +165,9 @@ impl GenerationState {
     async fn publish_phase(&self, id: &str, sender: &broadcast::Sender<Job>, phase: JobPhase) {
         let mut inner = self.inner.lock().await;
         if let Some(job) = inner.jobs.get_mut(id) {
-            if job.state.is_terminal() { return; }
+            if job.state.is_terminal() {
+                return;
+            }
             job.state = JobState::Running;
             job.phase = phase;
             // No invented download percentage: Native WhisperX reports lifecycle events.
@@ -161,23 +177,42 @@ impl GenerationState {
     }
 }
 
-pub async fn create_session(State(app): State<AppState>) -> Result<Json<SessionResponse>, AppError> {
+pub async fn create_session(
+    State(app): State<AppState>,
+) -> Result<Json<SessionResponse>, AppError> {
     let state = app.generation;
     let id = Uuid::new_v4().to_string();
     let workspace = env::temp_dir().join("subtitle-merger").join(&id);
-    tokio::fs::create_dir_all(&workspace).await
+    tokio::fs::create_dir_all(&workspace)
+        .await
         .map_err(|_| AppError::internal("could not create session workspace"))?;
-    state.inner.lock().await.sessions.insert(id.clone(), workspace);
+    state
+        .inner
+        .lock()
+        .await
+        .sessions
+        .insert(id.clone(), workspace);
     Ok(Json(SessionResponse { session_id: id }))
 }
 
-pub async fn delete_session(State(app): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+pub async fn delete_session(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
     let state = app.generation;
     let mut inner = state.inner.lock().await;
-    if inner.jobs.values().any(|job| job.session_id == id && !job.state.is_terminal()) {
-        return Err(AppError::bad_request("wait for the active job to finish cancelling before deleting its session"));
+    if inner
+        .jobs
+        .values()
+        .any(|job| job.session_id == id && !job.state.is_terminal())
+    {
+        return Err(AppError::bad_request(
+            "wait for the active job to finish cancelling before deleting its session",
+        ));
     }
-    let workspace = inner.sessions.remove(&id)
+    let workspace = inner
+        .sessions
+        .remove(&id)
         .ok_or_else(|| AppError::not_found("subtitle session not found"))?;
     drop(inner);
     let _ = tokio::fs::remove_dir_all(workspace).await;
@@ -185,15 +220,18 @@ pub async fn delete_session(State(app): State<AppState>, Path(id): Path<String>)
 }
 
 fn command_available(name: &str) -> bool {
-    Command::new(name).arg("-version").output()
+    Command::new(name)
+        .arg("-version")
+        .output()
         .is_ok_and(|output| output.status.success())
 }
 
 pub async fn preflight(State(app): State<AppState>) -> Json<PreflightResponse> {
     let state = app.generation;
-    let (ffmpeg_available, ffprobe_available) = tokio::task::spawn_blocking(|| {
-        (command_available("ffmpeg"), command_available("ffprobe"))
-    }).await.unwrap_or((false, false));
+    let (ffmpeg_available, ffprobe_available) =
+        tokio::task::spawn_blocking(|| (command_available("ffmpeg"), command_available("ffprobe")))
+            .await
+            .unwrap_or((false, false));
     Json(PreflightResponse {
         ready: ffmpeg_available && ffprobe_available,
         ffmpeg_available,
@@ -209,12 +247,17 @@ pub async fn preflight(State(app): State<AppState>) -> Json<PreflightResponse> {
 fn registered_video_path(app: &AppState, id: &str) -> Result<PathBuf, AppError> {
     let file = app.get_file(id)?;
     if file.kind != RegisteredFileKind::Video {
-        return Err(AppError::bad_request("mediaId must identify an opened reference video"));
+        return Err(AppError::bad_request(
+            "mediaId must identify an opened reference video",
+        ));
     }
     Ok(file.path)
 }
 
-pub async fn create_job(State(app): State<AppState>, mut multipart: Multipart) -> Result<Json<Job>, AppError> {
+pub async fn create_job(
+    State(app): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<Json<Job>, AppError> {
     let state = app.generation.clone();
     let mut session_id = None;
     let mut media_id = None;
@@ -223,20 +266,55 @@ pub async fn create_job(State(app): State<AppState>, mut multipart: Multipart) -
     let mut source_language = None;
     let mut target_language = None;
     let mut diarize = false;
-    while let Some(field) = multipart.next_field().await
+    while let Some(field) = multipart
+        .next_field()
+        .await
         .map_err(|_| AppError::bad_request("invalid multipart upload"))?
     {
         match field.name() {
-            Some("sessionId") => session_id = Some(field.text().await.map_err(|_| AppError::bad_request("invalid session id"))?),
-            Some("mediaId") => media_id = Some(field.text().await.map_err(|_| AppError::bad_request("invalid media id"))?),
-            Some("sourceLanguage") => source_language = Some(field.text().await.map_err(|_| AppError::bad_request("invalid source language"))?),
-            Some("targetLanguage") => target_language = Some(field.text().await.map_err(|_| AppError::bad_request("invalid target language"))?),
+            Some("sessionId") => {
+                session_id = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|_| AppError::bad_request("invalid session id"))?,
+                )
+            }
+            Some("mediaId") => {
+                media_id = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|_| AppError::bad_request("invalid media id"))?,
+                )
+            }
+            Some("sourceLanguage") => {
+                source_language = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|_| AppError::bad_request("invalid source language"))?,
+                )
+            }
+            Some("targetLanguage") => {
+                target_language = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|_| AppError::bad_request("invalid target language"))?,
+                )
+            }
             Some("diarize") => diarize = field.text().await.unwrap_or_default() == "true",
             Some("video") => {
                 filename = field.file_name().map(ToOwned::to_owned);
-                let bytes = field.bytes().await.map_err(|_| AppError::bad_request("video upload failed"))?;
+                let bytes = field
+                    .bytes()
+                    .await
+                    .map_err(|_| AppError::bad_request("video upload failed"))?;
                 if bytes.len() as u64 > state.max_upload_bytes {
-                    return Err(AppError::bad_request("video exceeds configured upload limit"));
+                    return Err(AppError::bad_request(
+                        "video exceeds configured upload limit",
+                    ));
                 }
                 video = Some(bytes);
             }
@@ -244,10 +322,15 @@ pub async fn create_job(State(app): State<AppState>, mut multipart: Multipart) -
         }
     }
     if diarize && !DIARIZATION_AVAILABLE {
-        return Err(AppError::bad_request("Speaker identification is not available in this build. Turn off Identify speakers and retry."));
+        return Err(AppError::bad_request(
+            "Speaker identification is not available in this build. Turn off Identify speakers and retry.",
+        ));
     }
     let session_id = session_id.ok_or_else(|| AppError::bad_request("sessionId is required"))?;
-    let registered_path = media_id.as_deref().map(|id| registered_video_path(&app, id)).transpose()?;
+    let registered_path = media_id
+        .as_deref()
+        .map(|id| registered_video_path(&app, id))
+        .transpose()?;
     if registered_path.is_none() && video.is_none() {
         return Err(AppError::bad_request("mediaId or video is required"));
     }
@@ -256,18 +339,27 @@ pub async fn create_job(State(app): State<AppState>, mut multipart: Multipart) -
     }
     let mut inner = state.inner.lock().await;
     if inner.active_job.is_some() {
-        return Err(AppError::bad_request("a subtitle generation job is already active"));
+        return Err(AppError::bad_request(
+            "a subtitle generation job is already active",
+        ));
     }
-    let workspace = inner.sessions.get(&session_id).cloned()
+    let workspace = inner
+        .sessions
+        .get(&session_id)
+        .cloned()
         .ok_or_else(|| AppError::not_found("subtitle session not found"))?;
     // The local editor sends an opaque registered media ID. No complete browser-side
     // copy or re-upload is necessary, and ordinary videos do not hit Multipart's limit.
     let video_path = if let Some(path) = registered_path {
         path
     } else {
-        let safe_name = filename.unwrap_or_else(|| "video.mp4".to_string()).replace(['/', '\\'], "_");
+        let safe_name = filename
+            .unwrap_or_else(|| "video.mp4".to_string())
+            .replace(['/', '\\'], "_");
         let path = workspace.join(safe_name);
-        tokio::fs::write(&path, video.expect("uploaded media was validated")).await
+        let video = video.ok_or_else(|| AppError::bad_request("mediaId or video is required"))?;
+        tokio::fs::write(&path, video)
+            .await
             .map_err(|_| AppError::internal("could not store uploaded video"))?;
         path
     };
@@ -276,29 +368,60 @@ pub async fn create_job(State(app): State<AppState>, mut multipart: Multipart) -
     state.events.lock().await.insert(id.clone(), sender.clone());
     let cancellation = CancellationHandle::new();
     let job = Job {
-        job_id: id.clone(), session_id, state: JobState::Queued, phase: JobPhase::Queued,
-        progress: 0, message: "subtitle generation queued".to_string(),
-        source_track: None, translation_track: None, cancellation: cancellation.clone(),
+        job_id: id.clone(),
+        session_id,
+        state: JobState::Queued,
+        phase: JobPhase::Queued,
+        progress: 0,
+        message: "subtitle generation queued".to_string(),
+        source_track: None,
+        translation_track: None,
+        cancellation: cancellation.clone(),
     };
     inner.jobs.insert(id.clone(), job.clone());
     inner.active_job = Some(id.clone());
     drop(inner);
     let cache_dir = state.cache_dir.clone();
     tokio::task::spawn_blocking(move || {
-        run_native_job(state, id, video_path, source_language, target_language, cancellation, sender, cache_dir)
+        run_native_job(
+            state,
+            id,
+            video_path,
+            source_language,
+            target_language,
+            cancellation,
+            sender,
+            cache_dir,
+        )
     });
     Ok(Json(job))
 }
 
-pub async fn get_job(State(app): State<AppState>, Path(id): Path<String>) -> Result<Json<Job>, AppError> {
-    app.generation.inner.lock().await.jobs.get(&id).cloned().map(Json)
+pub async fn get_job(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Job>, AppError> {
+    app.generation
+        .inner
+        .lock()
+        .await
+        .jobs
+        .get(&id)
+        .cloned()
+        .map(Json)
         .ok_or_else(|| AppError::not_found("subtitle job not found"))
 }
 
-pub async fn cancel_job(State(app): State<AppState>, Path(id): Path<String>) -> Result<Json<Job>, AppError> {
+pub async fn cancel_job(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Job>, AppError> {
     let state = app.generation;
     let mut inner = state.inner.lock().await;
-    let job = inner.jobs.get_mut(&id).ok_or_else(|| AppError::not_found("subtitle job not found"))?;
+    let job = inner
+        .jobs
+        .get_mut(&id)
+        .ok_or_else(|| AppError::not_found("subtitle job not found"))?;
     if !job.state.is_terminal() {
         job.cancellation.cancel();
         job.message = "cancellation requested".to_string();
@@ -309,17 +432,27 @@ pub async fn cancel_job(State(app): State<AppState>, Path(id): Path<String>) -> 
     Ok(Json(job.clone()))
 }
 
-pub async fn events(State(app): State<AppState>, Path(id): Path<String>)
-    -> Result<Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>>, AppError>
+pub async fn events(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>>, AppError>
 {
     let state = app.generation;
     // Subscribe and snapshot under the same lock used by publishers: no initial
     // event gap and no older queued event can follow the initial snapshot.
     let inner = state.inner.lock().await;
-    let mut snapshot = inner.jobs.get(&id).cloned()
+    let mut snapshot = inner
+        .jobs
+        .get(&id)
+        .cloned()
         .ok_or_else(|| AppError::not_found("subtitle job not found"))?;
-    let mut receiver = state.events.lock().await.get(&id)
-        .ok_or_else(|| AppError::not_found("subtitle job not found"))?.subscribe();
+    let mut receiver = state
+        .events
+        .lock()
+        .await
+        .get(&id)
+        .ok_or_else(|| AppError::not_found("subtitle job not found"))?
+        .subscribe();
     drop(inner);
     Ok(Sse::new(async_stream::stream! {
         loop {
@@ -332,18 +465,16 @@ pub async fn events(State(app): State<AppState>, Path(id): Path<String>)
                 Err(broadcast::error::RecvError::Closed) => break,
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     let inner = state.inner.lock().await;
-                    loop {
-                        match receiver.try_recv() {
-                            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
-                            Err(_) => break,
-                        }
-                    }
+                    while let Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) =
+                        receiver.try_recv()
+                    {}
                     let Some(job) = inner.jobs.get(&id).cloned() else { break; };
                     job
                 }
             };
         }
-    }).keep_alive(KeepAlive::default()))
+    })
+    .keep_alive(KeepAlive::default()))
 }
 
 fn native_config(
@@ -354,8 +485,12 @@ fn native_config(
 ) -> NativeWhisperxConfig {
     let mut config = NativeWhisperxConfig {
         input: InputSource::Path { path: video_path },
-        asr: Default::default(), translation: Default::default(), vad: Default::default(),
-        alignment: Default::default(), diarization: Default::default(), output: OutputConfig::default(),
+        asr: Default::default(),
+        translation: Default::default(),
+        vad: Default::default(),
+        alignment: Default::default(),
+        diarization: Default::default(),
+        output: OutputConfig::default(),
     };
     // Native WhisperX owns model resolution, downloads and cache reuse. These are
     // application policy, not a second model installer or a prerequisite setup step.
@@ -373,34 +508,54 @@ fn native_config(
 
 #[allow(clippy::too_many_arguments)]
 fn run_native_job(
-    state: GenerationState, job_id: String, video_path: PathBuf,
-    source_language: Option<String>, target_language: Option<String>,
-    cancellation: CancellationHandle, sender: broadcast::Sender<Job>, cache_dir: PathBuf,
+    state: GenerationState,
+    job_id: String,
+    video_path: PathBuf,
+    source_language: Option<String>,
+    target_language: Option<String>,
+    cancellation: CancellationHandle,
+    sender: broadcast::Sender<Job>,
+    cache_dir: PathBuf,
 ) {
     let model_cache_only = state.model_cache_only;
     let config = native_config(
-        video_path.clone(), cache_dir.clone(), source_language.clone(), model_cache_only,
+        video_path.clone(),
+        cache_dir.clone(),
+        source_language.clone(),
+        model_cache_only,
     );
     let mut observer = SseObserver {
-        state: state.clone(), job_id: job_id.clone(), sender: sender.clone(), alignment_attempted: false,
+        state: state.clone(),
+        job_id: job_id.clone(),
+        sender: sender.clone(),
+        alignment_attempted: false,
     };
     observer.publish(JobPhase::CheckingModels);
 
     let result = if let Err(error) = std::fs::create_dir_all(&cache_dir) {
         NativeJobResult::Failed {
             source_track: None,
-            message: format!("Could not create model cache {}: {error}. Set SUBTITLE_MODEL_CACHE_DIR to a writable directory and retry.", cache_dir.display()),
+            message: format!(
+                "Could not create model cache {}: {error}. Set SUBTITLE_MODEL_CACHE_DIR to a writable directory and retry.",
+                cache_dir.display()
+            ),
         }
     } else {
         let initial = run_with_control(config, &mut observer, &cancellation);
         let mut alignment_warning = None;
         let transcription = match initial {
-            Err(error) if observer.alignment_attempted && recoverable_alignment_error(&error.to_string()) => {
+            Err(error)
+                if observer.alignment_attempted
+                    && recoverable_alignment_error(&error.to_string()) =>
+            {
                 let warning = error.to_string();
                 tracing::warn!(%warning, "native word alignment failed; retrying transcription without alignment");
                 alignment_warning = Some(warning);
                 let mut fallback = native_config(
-                    video_path.clone(), cache_dir.clone(), source_language.clone(), model_cache_only,
+                    video_path.clone(),
+                    cache_dir.clone(),
+                    source_language.clone(),
+                    model_cache_only,
                 );
                 fallback.alignment.enabled = false;
                 observer.publish(JobPhase::Transcribing);
@@ -419,51 +574,89 @@ fn run_native_job(
                         message: completion_message("source subtitles generated", warning),
                     },
                     Some(target_language) => match translate_track(
-                        &report.response, source_language.as_deref(), target_language,
-                        &cache_dir, model_cache_only, &video_path, &mut observer, &cancellation,
+                        &report.response,
+                        source_language.as_deref(),
+                        target_language,
+                        translation_config(cache_dir.clone(), model_cache_only),
+                        &video_path,
+                        &mut observer,
+                        &cancellation,
                     ) {
                         TranslationAttempt::Completed(track) => NativeJobResult::Completed {
                             source_track,
                             translation_track: Some(track),
-                            message: completion_message("source and translated subtitles generated", warning),
+                            message: completion_message(
+                                "source and translated subtitles generated",
+                                warning,
+                            ),
                         },
                         TranslationAttempt::SkippedSameLanguage => NativeJobResult::Completed {
                             source_track,
                             translation_track: None,
-                            message: completion_message("source subtitles generated; target language matches source", warning),
+                            message: completion_message(
+                                "source subtitles generated; target language matches source",
+                                warning,
+                            ),
                         },
-                        TranslationAttempt::Cancelled => NativeJobResult::Cancelled { source_track: Some(source_track) },
+                        TranslationAttempt::Cancelled => NativeJobResult::Cancelled {
+                            source_track: Some(source_track),
+                        },
                         TranslationAttempt::Failed(message) => NativeJobResult::Completed {
                             source_track,
                             translation_track: None,
-                            message: format!("{}; translation failed: {message}. Check network access and cache permissions, then retry.", completion_message("source subtitles generated", warning)),
+                            message: format!(
+                                "{}; translation failed: {message}. Check network access and cache permissions, then retry.",
+                                completion_message("source subtitles generated", warning)
+                            ),
                         },
                     },
                 }
             }
-            Ok(FiniteTranscriptionOutcome::Cancelled(_)) => NativeJobResult::Cancelled { source_track: None },
+            Ok(FiniteTranscriptionOutcome::Cancelled(_)) => {
+                NativeJobResult::Cancelled { source_track: None }
+            }
             Err(error) => NativeJobResult::Failed {
                 source_track: None,
-                message: format!("{error}. On first use, check network access and free space in {}. Retry generation after correcting the problem.", cache_dir.display()),
+                message: format!(
+                    "{error}. On first use, check network access and free space in {}. Retry generation after correcting the problem.",
+                    cache_dir.display()
+                ),
             },
         }
     };
 
     tokio::runtime::Handle::current().block_on(async move {
         let mut inner = state.inner.lock().await;
-        let Some(job) = inner.jobs.get_mut(&job_id) else { return; };
+        let Some(job) = inner.jobs.get_mut(&job_id) else {
+            return;
+        };
         match result {
-            NativeJobResult::Completed { source_track, translation_track, message } => {
-                job.state = JobState::Completed; job.phase = JobPhase::Completed; job.progress = 100;
-                job.message = message; job.source_track = Some(source_track); job.translation_track = translation_track;
+            NativeJobResult::Completed {
+                source_track,
+                translation_track,
+                message,
+            } => {
+                job.state = JobState::Completed;
+                job.phase = JobPhase::Completed;
+                job.progress = 100;
+                job.message = message;
+                job.source_track = Some(source_track);
+                job.translation_track = translation_track;
             }
             NativeJobResult::Cancelled { source_track } => {
-                job.state = JobState::Cancelled; job.phase = JobPhase::Cancelled;
-                job.message = "generation cancelled".to_string(); job.source_track = source_track;
+                job.state = JobState::Cancelled;
+                job.phase = JobPhase::Cancelled;
+                job.message = "generation cancelled".to_string();
+                job.source_track = source_track;
             }
-            NativeJobResult::Failed { source_track, message } => {
-                job.state = JobState::Failed; job.phase = JobPhase::Failed;
-                job.message = message; job.source_track = source_track;
+            NativeJobResult::Failed {
+                source_track,
+                message,
+            } => {
+                job.state = JobState::Failed;
+                job.phase = JobPhase::Failed;
+                job.message = message;
+                job.source_track = source_track;
             }
         }
         let _ = sender.send(job.clone());
@@ -471,7 +664,10 @@ fn run_native_job(
     });
 }
 
-fn translation_config(cache_dir: PathBuf, model_cache_only: bool) -> NativeOpusMtTranslationProviderConfig {
+fn translation_config(
+    cache_dir: PathBuf,
+    model_cache_only: bool,
+) -> NativeOpusMtTranslationProviderConfig {
     NativeOpusMtTranslationProviderConfig {
         model_dir: Some(cache_dir),
         model_cache_only,
@@ -480,22 +676,43 @@ fn translation_config(cache_dir: PathBuf, model_cache_only: bool) -> NativeOpusM
 }
 
 fn translate_track(
-    response: &TranscriptionPipelineResponse, explicit_source_language: Option<&str>, target_language: &str,
-    cache_dir: &PathBuf, model_cache_only: bool, video_path: &PathBuf,
-    observer: &mut dyn TranscriptionProgressObserver, cancellation: &CancellationHandle,
+    response: &TranscriptionPipelineResponse,
+    explicit_source_language: Option<&str>,
+    target_language: &str,
+    provider_config: NativeOpusMtTranslationProviderConfig,
+    video_path: &std::path::Path,
+    observer: &mut dyn TranscriptionProgressObserver,
+    cancellation: &CancellationHandle,
 ) -> TranslationAttempt {
-    let Some(source_language) = explicit_source_language.or(response.transcript.language.as_deref()) else {
-        return TranslationAttempt::Failed("Native WhisperX did not report a source language".to_string());
+    let Some(source_language) =
+        explicit_source_language.or(response.transcript.language.as_deref())
+    else {
+        return TranslationAttempt::Failed(
+            "Native WhisperX did not report a source language".to_string(),
+        );
     };
-    if source_language.eq_ignore_ascii_case(target_language) { return TranslationAttempt::SkippedSameLanguage; }
+    if source_language.eq_ignore_ascii_case(target_language) {
+        return TranslationAttempt::SkippedSameLanguage;
+    }
     let plan = match TranslationPlan::from_language_codes(source_language, target_language) {
         Ok(plan) => plan,
         Err(error) => return TranslationAttempt::Failed(error.to_string()),
     };
-    let mut provider = NativeOpusMtTranslationProvider::new(translation_config(cache_dir.clone(), model_cache_only));
-    match translate_transcription_with_control(response, &plan, &mut provider, 0, video_path.clone(), observer, cancellation) {
+    let mut provider = NativeOpusMtTranslationProvider::new(provider_config);
+    match translate_transcription_with_control(
+        response,
+        &plan,
+        &mut provider,
+        0,
+        video_path.to_path_buf(),
+        observer,
+        cancellation,
+    ) {
         Ok(TranslatedTranscriptionOutcome::Completed(translated)) => {
-            let pivoted = matches!(translated.provenance(), TranslationPlanProvenance::PivotTranslation { .. });
+            let pivoted = matches!(
+                translated.provenance(),
+                TranslationPlanProvenance::PivotTranslation { .. }
+            );
             TranslationAttempt::Completed(track_from_transcript(translated.transcript(), pivoted))
         }
         Ok(TranslatedTranscriptionOutcome::Cancelled(_)) => TranslationAttempt::Cancelled,
@@ -505,13 +722,26 @@ fn translate_track(
 
 fn track_from_transcript(transcript: &TranscriptionContract, pivoted: bool) -> Track {
     Track {
-        language: transcript.language.clone().unwrap_or_else(|| "und".to_string()),
+        language: transcript
+            .language
+            .clone()
+            .unwrap_or_else(|| "und".to_string()),
         pivoted,
-        cues: transcript.segments.iter().map(|segment| Cue {
-            start_ms: (segment.start_seconds.unwrap_or(0.0).max(0.0) * 1000.0).round() as u64,
-            end_ms: (segment.end_seconds.unwrap_or(segment.start_seconds.unwrap_or(0.0)).max(0.0) * 1000.0).round() as u64,
-            text: segment.text.clone(), actor: segment.speaker.clone(),
-        }).collect(),
+        cues: transcript
+            .segments
+            .iter()
+            .map(|segment| Cue {
+                start_ms: (segment.start_seconds.unwrap_or(0.0).max(0.0) * 1000.0).round() as u64,
+                end_ms: (segment
+                    .end_seconds
+                    .unwrap_or(segment.start_seconds.unwrap_or(0.0))
+                    .max(0.0)
+                    * 1000.0)
+                    .round() as u64,
+                text: segment.text.clone(),
+                actor: segment.speaker.clone(),
+            })
+            .collect(),
     }
 }
 
@@ -524,7 +754,11 @@ struct SseObserver {
 
 impl SseObserver {
     fn publish(&self, phase: JobPhase) {
-        tokio::runtime::Handle::current().block_on(self.state.publish_phase(&self.job_id, &self.sender, phase));
+        tokio::runtime::Handle::current().block_on(self.state.publish_phase(
+            &self.job_id,
+            &self.sender,
+            phase,
+        ));
     }
 }
 
@@ -546,9 +780,15 @@ mod tests {
 
     fn job() -> Job {
         Job {
-            job_id: "job".into(), session_id: "session".into(), state: JobState::Queued,
-            phase: JobPhase::Queued, progress: 0, message: "queued".into(),
-            source_track: None, translation_track: None, cancellation: CancellationHandle::new(),
+            job_id: "job".into(),
+            session_id: "session".into(),
+            state: JobState::Queued,
+            phase: JobPhase::Queued,
+            progress: 0,
+            message: "queued".into(),
+            source_track: None,
+            translation_track: None,
+            cancellation: CancellationHandle::new(),
         }
     }
 
@@ -565,8 +805,9 @@ mod tests {
         assert!(!translation.model_cache_only);
         assert!(!config.diarization.enabled);
         assert!(config.output.output_dir.is_none());
-        let request = native_whisperx::build_transcription_request(&config)
-            .expect("application config must pass the real native validator without loading models");
+        let request = native_whisperx::build_transcription_request(&config).expect(
+            "application config must pass the real native validator without loading models",
+        );
         assert_eq!(request.output.formats, vec!["json"]);
     }
 
@@ -588,12 +829,15 @@ mod tests {
         assert!(!recoverable_alignment_error(
             "failed to resolve alignment model: cache-only=true"
         ));
-        assert!(!recoverable_alignment_error("transcription model failed to load"));
+        assert!(!recoverable_alignment_error(
+            "transcription model failed to load"
+        ));
     }
 
     #[test]
     fn completion_message_keeps_the_alignment_degradation_visible() {
-        let message = completion_message("source subtitles generated", Some("CTC path is impossible"));
+        let message =
+            completion_message("source subtitles generated", Some("CTC path is impossible"));
         assert!(message.contains("source subtitles generated"));
         assert!(message.contains("word alignment was skipped"));
         assert!(message.contains("CTC path is impossible"));
@@ -614,12 +858,18 @@ mod tests {
             artifacts: Vec::new(),
             diagnostics: Vec::new(),
         };
-        assert!(native_whisperx::write_outputs(&response, &config.output)
-            .expect("no output directory means no file writes").is_empty());
+        assert!(
+            native_whisperx::write_outputs(&response, &config.output)
+                .expect("no output directory means no file writes")
+                .is_empty()
+        );
         config.output.formats.clear();
-        assert!(native_whisperx::build_transcription_request(&config)
-            .expect_err("the previous application config rejected every job")
-            .to_string().contains("at least one output format is required"));
+        assert!(
+            native_whisperx::build_transcription_request(&config)
+                .expect_err("the previous application config rejected every job")
+                .to_string()
+                .contains("at least one output format is required")
+        );
     }
 
     #[tokio::test]
@@ -627,13 +877,17 @@ mod tests {
         let state = GenerationState::new();
         state.inner.lock().await.jobs.insert("job".into(), job());
         let (sender, mut receiver) = broadcast::channel(4);
-        state.publish_phase("job", &sender, JobPhase::DownloadingModels).await;
+        state
+            .publish_phase("job", &sender, JobPhase::DownloadingModels)
+            .await;
         let event = receiver.recv().await.ok().unwrap();
         assert_eq!(event.state, JobState::Running);
         assert_eq!(event.phase, JobPhase::DownloadingModels);
         assert_eq!(state.inner.lock().await.jobs["job"].phase, event.phase);
         state.inner.lock().await.jobs.get_mut("job").unwrap().state = JobState::Failed;
-        state.publish_phase("job", &sender, JobPhase::LoadingModels).await;
+        state
+            .publish_phase("job", &sender, JobPhase::LoadingModels)
+            .await;
         assert_eq!(state.inner.lock().await.jobs["job"].state, JobState::Failed);
         assert!(receiver.try_recv().is_err());
     }
@@ -646,10 +900,23 @@ mod tests {
         let mut completed = job();
         completed.state = JobState::Completed;
         completed.phase = JobPhase::Completed;
-        app.generation.inner.lock().await.jobs.insert("job".into(), completed);
+        app.generation
+            .inner
+            .lock()
+            .await
+            .jobs
+            .insert("job".into(), completed);
         let (sender, _) = broadcast::channel(4);
-        app.generation.events.lock().await.insert("job".into(), sender);
-        let response = events(State(app), Path("job".into())).await.ok().unwrap().into_response();
+        app.generation
+            .events
+            .lock()
+            .await
+            .insert("job".into(), sender);
+        let response = events(State(app), Path("job".into()))
+            .await
+            .ok()
+            .unwrap()
+            .into_response();
         let body = response.into_body().collect().await.unwrap().to_bytes();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(text.contains("event: progress"));
@@ -659,14 +926,27 @@ mod tests {
     #[test]
     fn registered_video_lookup_does_not_accept_subtitles_or_paths_as_ids() {
         let app = AppState::new();
-        let id = app.register_file(crate::RegisteredFile {
-            path: "movie.mp4".into(), mime_type: "video/mp4".into(), kind: RegisteredFileKind::Video,
-        }).ok().unwrap();
-        assert_eq!(registered_video_path(&app, &id).ok().unwrap(), PathBuf::from("movie.mp4"));
+        let id = app
+            .register_file(crate::RegisteredFile {
+                path: "movie.mp4".into(),
+                mime_type: "video/mp4".into(),
+                kind: RegisteredFileKind::Video,
+            })
+            .ok()
+            .unwrap();
+        assert_eq!(
+            registered_video_path(&app, &id).ok().unwrap(),
+            PathBuf::from("movie.mp4")
+        );
         assert!(registered_video_path(&app, "/etc/passwd").is_err());
-        let subtitle = app.register_file(crate::RegisteredFile {
-            path: "captions.srt".into(), mime_type: "text/plain".into(), kind: RegisteredFileKind::Subtitle,
-        }).ok().unwrap();
+        let subtitle = app
+            .register_file(crate::RegisteredFile {
+                path: "captions.srt".into(),
+                mime_type: "text/plain".into(),
+                kind: RegisteredFileKind::Subtitle,
+            })
+            .ok()
+            .unwrap();
         assert!(registered_video_path(&app, &subtitle).is_err());
     }
 
@@ -685,10 +965,12 @@ mod tests {
     #[test]
     fn transcript_track_preserves_speaker_as_cue_actor() {
         let mut spoken = TranscriptSegmentContract::new(0, "Hello there");
-        spoken.start_seconds = Some(1.25); spoken.end_seconds = Some(2.5);
+        spoken.start_seconds = Some(1.25);
+        spoken.end_seconds = Some(2.5);
         spoken.speaker = Some("Speaker 1".to_string());
         let mut silent_actor = TranscriptSegmentContract::new(1, "No speaker label");
-        silent_actor.start_seconds = Some(2.5); silent_actor.end_seconds = Some(3.0);
+        silent_actor.start_seconds = Some(2.5);
+        silent_actor.end_seconds = Some(3.0);
         let mut transcript = TranscriptionContract::new(vec![spoken, silent_actor]);
         transcript.language = Some("en".to_string());
         let track = track_from_transcript(&transcript, false);

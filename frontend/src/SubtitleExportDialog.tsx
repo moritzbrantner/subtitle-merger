@@ -32,7 +32,7 @@ function restoreFileMenuFocus(event: Event) {
   const fileButton = window.document.querySelector<HTMLElement>(
     'button[aria-controls="file-menu"]',
   )
-  if (!fileButton) return
+  if (!fileButton) { return }
 
   event.preventDefault()
   fileButton.focus()
@@ -92,14 +92,14 @@ export function SubtitleExportDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose()
+        if (!nextOpen) { onClose() }
       }}
     >
       <DialogContent
         className="subtitle-export-dialog"
         showCloseButton={false}
         onOpenAutoFocus={(event) => {
-          if (!trackSelectRef.current) return
+          if (!trackSelectRef.current) { return }
           event.preventDefault()
           trackSelectRef.current.focus()
         }}

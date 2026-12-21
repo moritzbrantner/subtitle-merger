@@ -11,7 +11,7 @@ export function normalizeAppearance(value?: string | null): Appearance {
 }
 
 export function getPreferredAppearance(): Appearance {
-  if (typeof window === 'undefined') return 'system'
+  if (typeof window === 'undefined') { return 'system' }
   return normalizeAppearance(window.localStorage.getItem(storageKey))
 }
 
@@ -19,12 +19,12 @@ export function resolveAppearance(
   appearance: Appearance,
   systemPrefersDark: boolean,
 ): ResolvedAppearance {
-  if (appearance === 'system') return systemPrefersDark ? 'dark' : 'light'
+  if (appearance === 'system') { return systemPrefersDark ? 'dark' : 'light' }
   return appearance
 }
 
 export function applyAppearance(appearance: Appearance): () => void {
-  if (typeof window === 'undefined') return () => undefined
+  if (typeof window === 'undefined') { return () => undefined }
 
   const media = window.matchMedia(darkMediaQuery)
   const apply = () => {
@@ -37,7 +37,7 @@ export function applyAppearance(appearance: Appearance): () => void {
   window.localStorage.setItem(storageKey, appearance)
   apply()
 
-  if (appearance !== 'system') return () => undefined
+  if (appearance !== 'system') { return () => undefined }
 
   media.addEventListener('change', apply)
   return () => media.removeEventListener('change', apply)

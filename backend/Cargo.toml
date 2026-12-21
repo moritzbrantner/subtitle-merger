@@ -18,7 +18,6 @@ tower-http = { version = "0.7.0", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 http-body-util = "=0.1.5"

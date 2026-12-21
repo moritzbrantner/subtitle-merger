@@ -1,6 +1,6 @@
-use super::{clean_ass_text, push_json_string, return_json};
-use super::document::{parse_document, DocumentFormat};
+use super::document::{DocumentFormat, parse_document};
 use super::source_rewrite::serialize_edited_document;
+use super::{clean_ass_text, push_json_string, return_json};
 
 const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_CUE_TEXT_BYTES: usize = 8 * 1024 * 1024;
@@ -35,15 +35,15 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn blob(&mut self, max_len: usize, label: &str) -> Result<&'a [u8], String> {
@@ -235,8 +235,7 @@ mod tests {
     #[test]
     fn rejects_srt_text_that_escapes_the_cue_block() {
         let source = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n\n";
-        let error = apply_edit(source, &edit(0, 1_000, 2_000, "first\n\nsecond"))
-            .unwrap_err();
+        let error = apply_edit(source, &edit(0, 1_000, 2_000, "first\n\nsecond")).unwrap_err();
 
         assert!(error.contains("cannot be represented losslessly"));
     }
@@ -261,8 +260,7 @@ mod tests {
     #[test]
     fn refuses_to_edit_a_source_document_that_was_parsed_lossily() {
         let source = b"1\n00:00:01,000 --> 00:00:02,000\nKeep me\n\nbroken block without timing\n";
-        let error = apply_edit(source, &edit(0, 1_100, 2_100, "Edited"))
-            .unwrap_err();
+        let error = apply_edit(source, &edit(0, 1_100, 2_100, "Edited")).unwrap_err();
 
         assert!(error.contains("cannot be edited losslessly"));
         assert!(error.contains("Skipped an SRT block without a timing line."));

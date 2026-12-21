@@ -48,21 +48,21 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn i64(&mut self) -> Result<i64, String> {
-        Ok(i64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(i64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn string(&mut self) -> Result<String, String> {
@@ -83,7 +83,9 @@ fn parse_merge_tracks(bytes: &[u8]) -> Result<Vec<MergeTrack>, String> {
         return Err("Select at least one subtitle track to merge.".into());
     }
     if track_count > MAX_TRACKS {
-        return Err(format!("At most {MAX_TRACKS} subtitle tracks can be merged at once."));
+        return Err(format!(
+            "At most {MAX_TRACKS} subtitle tracks can be merged at once."
+        ));
     }
 
     let mut tracks = Vec::with_capacity(track_count as usize);
@@ -229,11 +231,12 @@ fn flatten_tracks(tracks: &[MergeTrack]) -> Vec<FlatCue> {
             continue;
         }
         let text = track_texts.join("\n");
-        if let Some(last) = output.last_mut() {
-            if last.end_ms == start_ms && last.text == text {
-                last.end_ms = end_ms;
-                continue;
-            }
+        if let Some(last) = output.last_mut()
+            && last.end_ms == start_ms
+            && last.text == text
+        {
+            last.end_ms = end_ms;
+            continue;
         }
         output.push(FlatCue {
             start_ms,
@@ -376,7 +379,11 @@ pub unsafe extern "C" fn merge_tracks(ptr: u32, len: u32, format: u32) -> u64 {
     };
     let result = match format {
         1 => result_json(&serialize_ass(&tracks), "ass", "text/x-ssa;charset=utf-8"),
-        2 => result_json(&serialize_srt(&tracks), "srt", "application/x-subrip;charset=utf-8"),
+        2 => result_json(
+            &serialize_srt(&tracks),
+            "srt",
+            "application/x-subrip;charset=utf-8",
+        ),
         3 => result_json(&serialize_webvtt(&tracks), "vtt", "text/vtt;charset=utf-8"),
         _ => error_json("Unknown merge output format."),
     };
@@ -426,7 +433,10 @@ mod tests {
             track("Primary", -500, &[(1_000, 2_000, "One")]),
             track("Second", 250, &[(500, 1_500, "Two")]),
         ];
-        assert_eq!(parse_merge_tracks(&encode(&tracks)).expect("wire format"), tracks);
+        assert_eq!(
+            parse_merge_tracks(&encode(&tracks)).expect("wire format"),
+            tracks
+        );
     }
 
     #[test]
@@ -445,9 +455,21 @@ mod tests {
         assert_eq!(
             flatten_tracks(&tracks),
             vec![
-                FlatCue { start_ms: 0, end_ms: 1_000, text: "Alpha".into() },
-                FlatCue { start_ms: 1_000, end_ms: 2_000, text: "Alpha\nBeta".into() },
-                FlatCue { start_ms: 2_000, end_ms: 3_000, text: "Beta".into() },
+                FlatCue {
+                    start_ms: 0,
+                    end_ms: 1_000,
+                    text: "Alpha".into()
+                },
+                FlatCue {
+                    start_ms: 1_000,
+                    end_ms: 2_000,
+                    text: "Alpha\nBeta".into()
+                },
+                FlatCue {
+                    start_ms: 2_000,
+                    end_ms: 3_000,
+                    text: "Beta".into()
+                },
             ]
         );
         let srt = serialize_srt(&tracks);
@@ -486,13 +508,18 @@ mod tests {
                 continue;
             }
             let text = track_texts.join("\n");
-            if let Some(last) = output.last_mut() {
-                if last.end_ms == start_ms && last.text == text {
-                    last.end_ms = end_ms;
-                    continue;
-                }
+            if let Some(last) = output.last_mut()
+                && last.end_ms == start_ms
+                && last.text == text
+            {
+                last.end_ms = end_ms;
+                continue;
             }
-            output.push(FlatCue { start_ms, end_ms, text });
+            output.push(FlatCue {
+                start_ms,
+                end_ms,
+                text,
+            });
         }
         output
     }
@@ -527,7 +554,10 @@ mod tests {
                         .collect(),
                 })
                 .collect();
-            assert_eq!(flatten_tracks(&tracks), flatten_by_scanning_every_cue(&tracks));
+            assert_eq!(
+                flatten_tracks(&tracks),
+                flatten_by_scanning_every_cue(&tracks)
+            );
         }
     }
 

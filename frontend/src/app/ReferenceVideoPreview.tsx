@@ -40,16 +40,18 @@ const pausedSeekThresholdMs = 40
 const startupSeekThresholdMs = 80
 
 function getAlignmentPosition(alignment: TimelineTextAlignment): { x: number; y: number } {
-  const x = alignment.endsWith('left')
-    ? 8
-    : alignment.endsWith('right')
-      ? 92
-      : 50
-  const y = alignment.startsWith('top')
-    ? 10
-    : alignment.startsWith('middle')
-      ? 50
-      : 90
+  let x = 50
+  if (alignment.endsWith('left')) {
+    x = 8
+  } else if (alignment.endsWith('right')) {
+    x = 92
+  }
+  let y = 90
+  if (alignment.startsWith('top')) {
+    y = 10
+  } else if (alignment.startsWith('middle')) {
+    y = 50
+  }
 
   return { x, y }
 }
@@ -225,7 +227,7 @@ export function ReferenceVideoPreview({
   useEffect(() => {
     const video = videoRef.current
 
-    if (!video || !referenceVideo) return
+    if (!video || !referenceVideo) { return }
 
     const nextTimeSeconds = Math.min(
       Math.max(currentTimeMs / 1_000, 0),
@@ -240,19 +242,19 @@ export function ReferenceVideoPreview({
       previousTransportRef.current = transportState
     }
     const seek = () => {
-      if (Number.isFinite(nextTimeSeconds)) video.currentTime = nextTimeSeconds
+      if (Number.isFinite(nextTimeSeconds)) { video.currentTime = nextTimeSeconds }
     }
 
     if (transportState.status !== 'playing') {
-      if (!video.paused) video.pause()
-      if (driftMs > pausedSeekThresholdMs) seek()
+      if (!video.paused) { video.pause() }
+      if (driftMs > pausedSeekThresholdMs) { seek() }
       playbackStartedRef.current = false
       rememberSnapshot()
       return
     }
 
     if (transportState.playbackRate < 0) {
-      if (!video.paused) video.pause()
+      if (!video.paused) { video.pause() }
       seek()
       playbackStartedRef.current = false
       rememberSnapshot()

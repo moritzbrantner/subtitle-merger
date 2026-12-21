@@ -77,19 +77,19 @@ export function createReferenceVideoLoadController(
 
     try {
       const videoLoad: VideoLoadResponse = await dependencies.requestVideoLoad(path)
-      if (!isCurrentAttempt()) return
+      if (!isCurrentAttempt()) { return }
 
       const metadata = await dependencies.probeReferenceVideoMetadata(
         videoLoad.video.mediaUrl,
         messages,
       )
-      if (!isCurrentAttempt()) return
+      if (!isCurrentAttempt()) { return }
 
       const subtitles = await dependencies.loadSubtitleAssets(
         videoLoad,
         metadata.durationMs,
       )
-      if (!isCurrentAttempt()) return
+      if (!isCurrentAttempt()) { return }
 
       callbacks.onSessionLoaded({
         referenceVideo: {
@@ -107,12 +107,12 @@ export function createReferenceVideoLoadController(
       void dependencies
         .loadReferenceVideoAudio(videoLoad.video, { signal: audioAbort.signal })
         .then((referenceAudio) => {
-          if (!isCurrentAttempt()) return
+          if (!isCurrentAttempt()) { return }
 
           callbacks.onReferenceAudioLoaded(metadata.durationMs, referenceAudio)
         })
         .catch((error) => {
-          if (!isCurrentAttempt()) return
+          if (!isCurrentAttempt()) { return }
 
           callbacks.onReferenceAudioWarning({
             filename: videoLoad.video.filename,

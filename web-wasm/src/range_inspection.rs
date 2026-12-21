@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::{
+    Cue, EbmlElement, MatroskaTrackMeta, Mp4Box, SubtitleTrack, UnsupportedTrack, VideoInspection,
     build_mp4_sample_offsets, child_box, decode_matroska_subtitle, decode_mp4_sample,
-    ebml_elements, ebml_float, ebml_uint, expand_mp4_timings, matroska_format,
-    matroska_text_codec, mp4_boxes, parse_hdlr, parse_mdhd, parse_matroska_tracks,
-    parse_mp4_sample_table, parse_mvhd_duration, parse_tkhd_id, push_json_string,
-    read_ebml_vint, return_json, units_to_ms, video_inspection_json, Cue, EbmlElement,
-    MatroskaTrackMeta, Mp4Box, SubtitleTrack, UnsupportedTrack, VideoInspection,
+    ebml_elements, ebml_float, ebml_uint, expand_mp4_timings, matroska_format, matroska_text_codec,
+    mp4_boxes, parse_hdlr, parse_matroska_tracks, parse_mdhd, parse_mp4_sample_table,
+    parse_mvhd_duration, parse_tkhd_id, push_json_string, read_ebml_vint, return_json, units_to_ms,
+    video_inspection_json,
 };
 
 const HEADER_READ_BYTES: u32 = 32;
@@ -30,12 +30,18 @@ enum ReadPurpose {
     Mp4Moov,
     Mp4SampleBatch(Mp4SampleBatch),
     MatroskaHeader,
-    MatroskaInfo { scope_depth: usize },
-    MatroskaTracks { scope_depth: usize },
-    MatroskaTimestampScale { scope_depth: usize },
-    MatroskaDuration { scope_depth: usize },
-    MatroskaClusterTime { scope_depth: usize },
-    MatroskaBlockDuration { scope_depth: usize },
+    MatroskaInfo {
+        scope_depth: usize,
+    },
+    MatroskaTracks {
+        scope_depth: usize,
+    },
+    MatroskaClusterTime {
+        scope_depth: usize,
+    },
+    MatroskaBlockDuration {
+        scope_depth: usize,
+    },
     MatroskaBlockPrefix {
         payload_offset: u64,
         payload_length: u64,
@@ -112,7 +118,9 @@ struct MatroskaScope {
 enum MatroskaScopeKind {
     Top,
     Segment,
-    Cluster { time: i64 },
+    Cluster {
+        time: i64,
+    },
     BlockGroup {
         cluster_time: i64,
         duration_ticks: Option<u64>,
@@ -130,7 +138,6 @@ struct PendingMatroskaCue {
 #[derive(Debug, Clone, Copy)]
 struct Mp4Header {
     kind: [u8; 4],
-    payload_offset: u64,
     end: u64,
 }
 
@@ -225,12 +232,6 @@ impl RangeInspection {
             }
             ReadPurpose::MatroskaTracks { scope_depth } => {
                 self.consume_matroska_tracks(scope_depth, bytes)
-            }
-            ReadPurpose::MatroskaTimestampScale { scope_depth } => {
-                self.consume_matroska_uint(scope_depth, bytes, MatroskaUintTarget::TimestampScale)
-            }
-            ReadPurpose::MatroskaDuration { scope_depth } => {
-                self.consume_matroska_duration(scope_depth, bytes)
             }
             ReadPurpose::MatroskaClusterTime { scope_depth } => {
                 self.consume_matroska_uint(scope_depth, bytes, MatroskaUintTarget::ClusterTime)
@@ -338,11 +339,7 @@ impl RangeInspection {
                 }
                 self.pending = Some(ReadRequest {
                     offset: state.scan_offset,
-                    length: read_length(
-                        self.file_len,
-                        state.scan_offset,
-                        HEADER_READ_BYTES as u64,
-                    ),
+                    length: read_length(self.file_len, state.scan_offset, HEADER_READ_BYTES as u64),
                     phase: "Locating MP4 metadata",
                     purpose: ReadPurpose::Mp4TopHeader,
                 });
@@ -383,9 +380,11 @@ impl RangeInspection {
             .iter()
             .copied()
             .find(|item| &item.kind == b"moov")
-            .ok_or_else(|| "The requested MP4 metadata range did not contain a complete moov box.".to_string())?;
-        let duration_ms = child_box(bytes, moov, b"mvhd")
-            .and_then(|mvhd| parse_mvhd_duration(bytes, mvhd));
+            .ok_or_else(|| {
+                "The requested MP4 metadata range did not contain a complete moov box.".to_string()
+            })?;
+        let duration_ms =
+            child_box(bytes, moov, b"mvhd").and_then(|mvhd| parse_mvhd_duration(bytes, mvhd));
         let mut tracks = Vec::new();
         let mut unsupported = Vec::new();
         let mut warnings = Vec::new();
@@ -433,12 +432,16 @@ impl RangeInspection {
                 .checked_sub(batch.offset)
                 .and_then(|value| usize::try_from(value).ok());
             let Some(relative) = relative else {
-                state.warnings.push("Skipped an MP4 subtitle sample with an invalid range.".into());
+                state
+                    .warnings
+                    .push("Skipped an MP4 subtitle sample with an invalid range.".into());
                 continue;
             };
             let end = relative.saturating_add(sample.size as usize);
             let Some(payload) = bytes.get(relative..end) else {
-                state.warnings.push("Skipped an MP4 subtitle sample outside the supplied range.".into());
+                state
+                    .warnings
+                    .push("Skipped an MP4 subtitle sample outside the supplied range.".into());
                 continue;
             };
             let Some(track) = state.tracks.get_mut(sample.track_index) else {
@@ -468,7 +471,10 @@ impl RangeInspection {
                 return;
             };
             if state.scopes[last_index].offset >= state.scopes[last_index].end {
-                let scope = state.scopes.pop().expect("scope exists");
+                let Some(scope) = state.scopes.pop() else {
+                    self.finish_matroska();
+                    return;
+                };
                 finalize_matroska_scope(state, scope);
                 continue;
             }
@@ -609,11 +615,7 @@ impl RangeInspection {
         Ok(())
     }
 
-    fn consume_matroska_info(
-        &mut self,
-        _scope_depth: usize,
-        bytes: &[u8],
-    ) -> Result<(), String> {
+    fn consume_matroska_info(&mut self, _scope_depth: usize, bytes: &[u8]) -> Result<(), String> {
         let InspectionState::Matroska(state) = &mut self.state else {
             return Err("Matroska state was lost while reading Info.".into());
         };
@@ -629,11 +631,7 @@ impl RangeInspection {
         Ok(())
     }
 
-    fn consume_matroska_tracks(
-        &mut self,
-        _scope_depth: usize,
-        bytes: &[u8],
-    ) -> Result<(), String> {
+    fn consume_matroska_tracks(&mut self, _scope_depth: usize, bytes: &[u8]) -> Result<(), String> {
         let InspectionState::Matroska(state) = &mut self.state else {
             return Err("Matroska state was lost while reading Tracks.".into());
         };
@@ -665,7 +663,6 @@ impl RangeInspection {
             return Err("Matroska state was lost while reading integer metadata.".into());
         };
         match target {
-            MatroskaUintTarget::TimestampScale => state.timestamp_scale = value,
             MatroskaUintTarget::ClusterTime => {
                 let Some(scope) = state.scopes.get_mut(scope_depth) else {
                     return Err("Matroska cluster scope disappeared.".into());
@@ -683,14 +680,6 @@ impl RangeInspection {
                 }
             }
         }
-        Ok(())
-    }
-
-    fn consume_matroska_duration(
-        &mut self,
-        _scope_depth: usize,
-        _bytes: &[u8],
-    ) -> Result<(), String> {
         Ok(())
     }
 
@@ -719,9 +708,9 @@ impl RangeInspection {
             return Ok(());
         }
         if flags & 0x06 != 0 {
-            state
-                .warnings
-                .push(format!("Skipped a laced subtitle block on Matroska track {track_number}."));
+            state.warnings.push(format!(
+                "Skipped a laced subtitle block on Matroska track {track_number}."
+            ));
             return Ok(());
         }
         if payload_length > MAX_SUBTITLE_BLOCK_BYTES {
@@ -782,22 +771,21 @@ impl RangeInspection {
                 _ => None,
             });
             if let Some(duration) = duration {
-                let end_ms = start_ms.saturating_add(
-                    duration.saturating_mul(state.timestamp_scale) / 1_000_000,
-                );
+                let end_ms = start_ms
+                    .saturating_add(duration.saturating_mul(state.timestamp_scale) / 1_000_000);
                 state.track_cues.entry(track_number).or_default().push(Cue {
                     start_ms,
                     end_ms,
                     text: text.to_string(),
                 });
-            } else if let Some(scope) = state.scopes.get_mut(depth) {
-                if let MatroskaScopeKind::BlockGroup { pending, .. } = &mut scope.kind {
-                    pending.push(PendingMatroskaCue {
-                        track_number,
-                        start_ms,
-                        text: text.to_string(),
-                    });
-                }
+            } else if let Some(scope) = state.scopes.get_mut(depth)
+                && let MatroskaScopeKind::BlockGroup { pending, .. } = &mut scope.kind
+            {
+                pending.push(PendingMatroskaCue {
+                    track_number,
+                    start_ms,
+                    text: text.to_string(),
+                });
             }
         } else {
             state.track_cues.entry(track_number).or_default().push(Cue {
@@ -882,7 +870,6 @@ impl RangeInspection {
 
 #[derive(Debug, Clone, Copy)]
 enum MatroskaUintTarget {
-    TimestampScale,
     ClusterTime,
     BlockDuration,
 }
@@ -897,9 +884,8 @@ fn finalize_matroska_scope(state: &mut MatroskaState, scope: MatroskaScope) {
         for cue in pending {
             let end_ms = duration_ticks
                 .map(|duration| {
-                    cue.start_ms.saturating_add(
-                        duration.saturating_mul(state.timestamp_scale) / 1_000_000,
-                    )
+                    cue.start_ms
+                        .saturating_add(duration.saturating_mul(state.timestamp_scale) / 1_000_000)
                 })
                 .unwrap_or(cue.start_ms);
             state
@@ -962,10 +948,7 @@ fn plan_mp4_track(
             format!("Embedded subtitle {track_id}")
         }
     } else {
-        handler_name
-            .trim_matches(char::from(0))
-            .trim()
-            .to_string()
+        handler_name.trim_matches(char::from(0)).trim().to_string()
     };
 
     if !textual_codec {
@@ -977,7 +960,9 @@ fn plan_mp4_track(
             } else {
                 table.codec
             },
-            reason: "This embedded subtitle codec is not text-decodable in the static browser build.".into(),
+            reason:
+                "This embedded subtitle codec is not text-decodable in the static browser build."
+                    .into(),
         })));
     }
     if timescale == 0 {
@@ -995,7 +980,8 @@ fn plan_mp4_track(
             break;
         };
         let start_ms = units_to_ms(start_units, timescale);
-        let end_ms = units_to_ms(start_units.saturating_add(duration_units), timescale).max(start_ms);
+        let end_ms =
+            units_to_ms(start_units.saturating_add(duration_units), timescale).max(start_ms);
         planned.push(PlannedMp4Sample {
             track_index,
             offset,
@@ -1037,14 +1023,13 @@ fn build_sample_batches(
             warnings.push("Skipped an MP4 subtitle sample with an invalid size.".into());
             continue;
         }
-        let should_join = current.as_ref().is_some_and(|batch| {
+        let joinable = current.as_mut().filter(|batch| {
             let batch_end = batch.offset.saturating_add(batch.length as u64);
             let gap = sample.offset.saturating_sub(batch_end);
             let span = sample_end.saturating_sub(batch.offset);
             gap <= MAX_SAMPLE_GAP_BYTES && span <= MAX_SAMPLE_BATCH_BYTES
         });
-        if should_join {
-            let batch = current.as_mut().expect("batch exists");
+        if let Some(batch) = joinable {
             let new_end = sample_end.max(batch.offset.saturating_add(batch.length as u64));
             batch.length = (new_end - batch.offset) as u32;
             batch.samples.push(sample);
@@ -1073,14 +1058,24 @@ fn parse_mp4_header(bytes: &[u8], offset: u64, file_len: u64) -> Result<Mp4Heade
     if bytes.len() < 8 {
         return Err("MP4 box header is truncated.".into());
     }
-    let size32 = u32::from_be_bytes(bytes[0..4].try_into().expect("four bytes")) as u64;
-    let kind = bytes[4..8].try_into().expect("four bytes");
+    let size32 = u32::from_be_bytes(
+        bytes[0..4]
+            .try_into()
+            .map_err(|_| "MP4 box header is truncated.".to_string())?,
+    ) as u64;
+    let kind = bytes[4..8]
+        .try_into()
+        .map_err(|_| "MP4 box header is truncated.".to_string())?;
     let (size, header_size) = if size32 == 1 {
         if bytes.len() < 16 {
             return Err("Extended MP4 box header is truncated.".into());
         }
         (
-            u64::from_be_bytes(bytes[8..16].try_into().expect("eight bytes")),
+            u64::from_be_bytes(
+                bytes[8..16]
+                    .try_into()
+                    .map_err(|_| "MP4 box header is truncated.".to_string())?,
+            ),
             16_u64,
         )
     } else if size32 == 0 {
@@ -1095,11 +1090,7 @@ fn parse_mp4_header(bytes: &[u8], offset: u64, file_len: u64) -> Result<Mp4Heade
         .checked_add(size)
         .filter(|end| *end <= file_len)
         .ok_or_else(|| "MP4 box extends past the end of the file.".to_string())?;
-    Ok(Mp4Header {
-        kind,
-        payload_offset: offset + header_size,
-        end,
-    })
+    Ok(Mp4Header { kind, end })
 }
 
 fn parse_ebml_header(bytes: &[u8], offset: u64, scope_end: u64) -> Result<EbmlHeader, String> {
@@ -1132,7 +1123,8 @@ fn read_length(end: u64, offset: u64, wanted: u64) -> u32 {
 }
 
 fn checked_read_length(length: u64) -> Result<u32, String> {
-    u32::try_from(length).map_err(|_| "Requested video range is too large for one WASM transfer.".into())
+    u32::try_from(length)
+        .map_err(|_| "Requested video range is too large for one WASM transfer.".into())
 }
 
 fn ensure_metadata_size(length: u64, label: &str) -> Result<(), String> {
@@ -1170,12 +1162,7 @@ pub unsafe extern "C" fn inspection_poll(handle: u32) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn inspection_supply(
-    handle: u32,
-    offset: u64,
-    ptr: u32,
-    len: u32,
-) -> u32 {
+pub unsafe extern "C" fn inspection_supply(handle: u32, offset: u64, ptr: u32, len: u32) -> u32 {
     let Some(session) = (unsafe { session_mut(handle) }) else {
         return 0;
     };
@@ -1209,7 +1196,6 @@ mod tests {
         let parsed = parse_mp4_header(&header, 24, 2_000_000).expect("header");
         assert_eq!(&parsed.kind, b"mdat");
         assert_eq!(parsed.end, 1_000_024);
-        assert_eq!(parsed.payload_offset, 32);
     }
 
     #[test]
@@ -1244,7 +1230,11 @@ mod tests {
         assert_eq!(batches[0].offset, 1_000);
         assert_eq!(batches[0].length, 130);
         assert_eq!(batches[0].samples.len(), 2);
-        assert!(batches.iter().all(|batch| batch.length as u64 <= MAX_SAMPLE_BATCH_BYTES));
+        assert!(
+            batches
+                .iter()
+                .all(|batch| batch.length as u64 <= MAX_SAMPLE_BATCH_BYTES)
+        );
     }
 
     #[test]
