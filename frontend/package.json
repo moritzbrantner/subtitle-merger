@@ -11,9 +11,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@moenarch/editor-core": "github:moritzbrantner/editor-core#982ece206f538ee8cc708c2964828fa3300f8ad4",
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#5bfcb28a8532a4eb4084e9397b4faad9f9db9277",
     "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#757aa225a5e32f21f30ce1d730428ed7ceba6511",
-    "@moritzbrantner/ui": "github:moritzbrantner/ui#6f7ee49ea747688bb3463a64cd981077974195b8",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#6b0d9688b6289134d80a71fc11efcf20e821da22",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
