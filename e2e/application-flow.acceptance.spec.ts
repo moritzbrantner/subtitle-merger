@@ -168,9 +168,9 @@ test('opens, generates, edits and exports subtitles through the application shel
   await expect(page.getByText(/Missing AI models download automatically/)).toBeVisible()
   await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('en')
 
-  const referenceAudioClip = page.locator(
-    `[data-slot="timeline-editor-clip"][aria-label="${fixtureFilename}"]`,
-  )
+  const referenceAudioClip = page
+    .locator('[data-slot="timeline-editor-clip"]')
+    .and(page.getByRole('button', { name: fixtureFilename, exact: true }))
   await expect(referenceAudioClip).toBeVisible()
   await expect(referenceAudioClip.locator('[data-slot="timeline-media-audio-waveform"]')).toBeVisible()
   await expect(referenceAudioClip.locator('[data-slot="timeline-media-audio-waveform-bar"]').first()).toBeVisible()
@@ -180,7 +180,9 @@ test('opens, generates, edits and exports subtitles through the application shel
   await expect(page.getByRole('button', { name: 'Subtitle generation is running…' })).toBeDisabled()
   finishGeneration = true
 
-  const subtitleClip = page.locator('[data-slot="timeline-editor-clip"][role="button"][aria-label="Subtitles — EN"]')
+  const subtitleClip = page
+    .locator('[data-slot="timeline-editor-clip"]')
+    .and(page.getByRole('button', { name: 'Subtitles — EN', exact: true }))
   await expect(subtitleClip).toBeVisible()
   await expect(page.getByRole('button', { name: 'Generate subtitles', exact: true })).toBeEnabled()
   const subtitlePreviewCue = page
