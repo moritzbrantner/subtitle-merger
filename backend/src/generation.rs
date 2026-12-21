@@ -357,7 +357,8 @@ pub async fn create_job(
             .unwrap_or_else(|| "video.mp4".to_string())
             .replace(['/', '\\'], "_");
         let path = workspace.join(safe_name);
-        tokio::fs::write(&path, video.expect("uploaded media was validated"))
+        let video = video.ok_or_else(|| AppError::bad_request("mediaId or video is required"))?;
+        tokio::fs::write(&path, video)
             .await
             .map_err(|_| AppError::internal("could not store uploaded video"))?;
         path
@@ -464,12 +465,9 @@ pub async fn events(
                 Err(broadcast::error::RecvError::Closed) => break,
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     let inner = state.inner.lock().await;
-                    loop {
-                        match receiver.try_recv() {
-                            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
-                            Err(_) => break,
-                        }
-                    }
+                    while let Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) =
+                        receiver.try_recv()
+                    {}
                     let Some(job) = inner.jobs.get(&id).cloned() else { break; };
                     job
                 }
@@ -579,8 +577,7 @@ fn run_native_job(
                         &report.response,
                         source_language.as_deref(),
                         target_language,
-                        &cache_dir,
-                        model_cache_only,
+                        translation_config(cache_dir.clone(), model_cache_only),
                         &video_path,
                         &mut observer,
                         &cancellation,
@@ -682,9 +679,8 @@ fn translate_track(
     response: &TranscriptionPipelineResponse,
     explicit_source_language: Option<&str>,
     target_language: &str,
-    cache_dir: &PathBuf,
-    model_cache_only: bool,
-    video_path: &PathBuf,
+    provider_config: NativeOpusMtTranslationProviderConfig,
+    video_path: &std::path::Path,
     observer: &mut dyn TranscriptionProgressObserver,
     cancellation: &CancellationHandle,
 ) -> TranslationAttempt {
@@ -702,16 +698,13 @@ fn translate_track(
         Ok(plan) => plan,
         Err(error) => return TranslationAttempt::Failed(error.to_string()),
     };
-    let mut provider = NativeOpusMtTranslationProvider::new(translation_config(
-        cache_dir.clone(),
-        model_cache_only,
-    ));
+    let mut provider = NativeOpusMtTranslationProvider::new(provider_config);
     match translate_transcription_with_control(
         response,
         &plan,
         &mut provider,
         0,
-        video_path.clone(),
+        video_path.to_path_buf(),
         observer,
         cancellation,
     ) {

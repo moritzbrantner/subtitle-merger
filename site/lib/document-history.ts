@@ -13,6 +13,9 @@ function trimHistory(entries: Uint8Array[]): Uint8Array[] {
 
   while (start > 0 && count < MAX_HISTORY_ENTRIES) {
     const entry = entries[start - 1];
+    if (!entry) {
+      break;
+    }
     if (count > 0 && bytes + entry.byteLength > MAX_HISTORY_BYTES) {
       break;
     }
@@ -41,10 +44,10 @@ export function undoAcceptedDocument(
   history: DocumentHistory | undefined,
   currentSource: Uint8Array,
 ): { source: Uint8Array; history: DocumentHistory } | undefined {
-  if (!history || history.undo.length === 0) {
+  const source = history?.undo.at(-1);
+  if (!history || !source) {
     return undefined;
   }
-  const source = history.undo[history.undo.length - 1];
   return {
     source,
     history: {
@@ -58,10 +61,10 @@ export function redoAcceptedDocument(
   history: DocumentHistory | undefined,
   currentSource: Uint8Array,
 ): { source: Uint8Array; history: DocumentHistory } | undefined {
-  if (!history || history.redo.length === 0) {
+  const source = history?.redo.at(-1);
+  if (!history || !source) {
     return undefined;
   }
-  const source = history.redo[history.redo.length - 1];
   return {
     source,
     history: {

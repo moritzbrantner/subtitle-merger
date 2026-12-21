@@ -106,7 +106,6 @@ struct MatroskaAudioState {
 #[derive(Debug, Clone)]
 struct MatroskaAudioTrack {
     number: u64,
-    codec: String,
     sample_rate: u32,
     channels: u32,
 }
@@ -183,7 +182,7 @@ impl AudioDemux {
             return json;
         }
         if let Some(config) = &self.pending_config {
-            let mut json = format!("{{\"status\":\"config\",\"codec\":",);
+            let mut json = "{\"status\":\"config\",\"codec\":".to_string();
             push_json_string(&mut json, &config.codec);
             json.push_str(&format!(
                 ",\"sampleRate\":{},\"numberOfChannels\":{},\"descriptionHex\":",
@@ -1021,14 +1020,13 @@ fn build_audio_batches(mut chunks: Vec<AudioChunk>) -> Result<VecDeque<AudioBatc
             return Err("An encoded audio sample exceeds the browser audio batch limit.".into());
         }
         let chunk_end = chunk.offset.saturating_add(chunk.length as u64);
-        let should_join = current.as_ref().is_some_and(|batch| {
+        let joinable = current.as_mut().filter(|batch| {
             let batch_end = batch.offset.saturating_add(batch.length as u64);
             let gap = chunk.offset.saturating_sub(batch_end);
             let span = chunk_end.saturating_sub(batch.offset);
             gap <= MAX_AUDIO_SAMPLE_GAP_BYTES && span <= MAX_AUDIO_BATCH_BYTES
         });
-        if should_join {
-            let batch = current.as_mut().expect("batch exists");
+        if let Some(batch) = joinable {
             batch.length = (chunk_end - batch.offset) as u32;
             batch.chunks.push(chunk);
             continue;
@@ -1095,10 +1093,11 @@ fn parse_matroska_audio_track(bytes: &[u8]) -> Option<MatroskaAudioTrack> {
                     for audio in ebml_elements(bytes, item.payload_start, item.end) {
                         match audio.id {
                             0xB5 => {
-                                if let Some(value) = ebml_float(bytes, audio) {
-                                    if value.is_finite() && value > 0.0 {
-                                        sample_rate = value.round() as u32;
-                                    }
+                                if let Some(value) = ebml_float(bytes, audio)
+                                    && value.is_finite()
+                                    && value > 0.0
+                                {
+                                    sample_rate = value.round() as u32;
                                 }
                             }
                             0x9F => {
@@ -1117,7 +1116,6 @@ fn parse_matroska_audio_track(bytes: &[u8]) -> Option<MatroskaAudioTrack> {
         if track_type == 2 && number != 0 && codec == "A_OPUS" {
             return Some(MatroskaAudioTrack {
                 number,
-                codec,
                 sample_rate,
                 channels,
             });
@@ -1176,7 +1174,7 @@ fn parse_laced_packet_ranges(
         }
         2 => {
             let remaining = block.len().saturating_sub(cursor);
-            if remaining % lace_count != 0 {
+            if !remaining.is_multiple_of(lace_count) {
                 return Err(
                     "Matroska fixed lacing does not divide the block payload evenly.".into(),
                 );
@@ -1260,14 +1258,24 @@ fn parse_mp4_header(bytes: &[u8], offset: u64, file_len: u64) -> Result<Mp4Heade
     if bytes.len() < 8 {
         return Err("MP4 box header is truncated.".into());
     }
-    let size32 = u32::from_be_bytes(bytes[0..4].try_into().expect("four bytes")) as u64;
-    let kind = bytes[4..8].try_into().expect("four bytes");
+    let size32 = u32::from_be_bytes(
+        bytes[0..4]
+            .try_into()
+            .map_err(|_| "MP4 box header is truncated.".to_string())?,
+    ) as u64;
+    let kind = bytes[4..8]
+        .try_into()
+        .map_err(|_| "MP4 box header is truncated.".to_string())?;
     let (size, header_size) = if size32 == 1 {
         if bytes.len() < 16 {
             return Err("Extended MP4 box header is truncated.".into());
         }
         (
-            u64::from_be_bytes(bytes[8..16].try_into().expect("eight bytes")),
+            u64::from_be_bytes(
+                bytes[8..16]
+                    .try_into()
+                    .map_err(|_| "MP4 box header is truncated.".to_string())?,
+            ),
             16_u64,
         )
     } else if size32 == 0 {
@@ -1326,11 +1334,10 @@ fn is_matroska_segment_child(id: u64) -> bool {
 }
 
 fn units_to_us(units: u64, timescale: u64) -> u64 {
-    if timescale == 0 {
-        0
-    } else {
-        units.saturating_mul(1_000_000) / timescale
-    }
+    units
+        .saturating_mul(1_000_000)
+        .checked_div(timescale)
+        .unwrap_or(0)
 }
 
 fn read_length(end: u64, offset: u64, wanted: u64) -> u32 {

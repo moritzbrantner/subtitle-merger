@@ -28,6 +28,11 @@
     "jsx": "react-jsx",
 
     /* Linting */
+    /* noUncheckedIndexedAccess, exactOptionalPropertyTypes and
+       noImplicitOverride stay off: the timeline-editor source mapped in
+       `paths` is type-checked here and does not compile under them yet
+       (see AGENTS.md). */
+    "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,

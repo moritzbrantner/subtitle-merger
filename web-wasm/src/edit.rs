@@ -35,15 +35,15 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn blob(&mut self, max_len: usize, label: &str) -> Result<&'a [u8], String> {

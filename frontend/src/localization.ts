@@ -286,14 +286,14 @@ export function normalizeLocale(value?: string | null): Locale {
 }
 
 export function getPreferredLocale(): Locale {
-  if (typeof window === 'undefined') return 'en'
+  if (typeof window === 'undefined') { return 'en' }
   const stored = window.localStorage.getItem('subtitle-merger.locale')
-  if (stored) return normalizeLocale(stored)
+  if (stored) { return normalizeLocale(stored) }
   return normalizeLocale(window.navigator.languages?.[0] ?? window.navigator.language)
 }
 
 export function persistLocale(locale: Locale): void {
-  if (typeof window === 'undefined') return
+  if (typeof window === 'undefined') { return }
   window.localStorage.setItem('subtitle-merger.locale', locale)
   window.document.documentElement.lang = locale
 }

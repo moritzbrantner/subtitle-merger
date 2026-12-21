@@ -53,7 +53,7 @@ export function createSubtitleGenerationController(
     startup?.abort()
     startup = null
     closeSubscription()
-    if (activeJob) cancelServerJob(activeJob)
+    if (activeJob) { cancelServerJob(activeJob) }
     activeJob = null
     activeCallbacks?.onGeneratingChange(false)
     activeCallbacks = null
@@ -76,7 +76,7 @@ export function createSubtitleGenerationController(
     callbacks.onMessage(messages.preparingGeneration)
 
     const applyJob = (job: SubtitleJob) => {
-      if (!isCurrentAttempt() || finished) return
+      if (!isCurrentAttempt() || finished) { return }
       activeJob = job
       callbacks.onMessage(
         isTerminalJob(job) && job.message
@@ -89,11 +89,11 @@ export function createSubtitleGenerationController(
         activeCallbacks = null
         closeSubscription()
         callbacks.onGeneratingChange(false)
-        if (job.sourceTrack || job.translationTrack) callbacks.onCompleted(job)
+        if (job.sourceTrack || job.translationTrack) { callbacks.onCompleted(job) }
       }
     }
     const applyUpdate = (update: SubtitleJobUpdate) => {
-      if (!isCurrentAttempt() || finished) return
+      if (!isCurrentAttempt() || finished) { return }
       if (update.kind === 'progress') {
         callbacks.onMessage(`${messages.jobPhases[update.progress.phase]}…`)
       } else {
@@ -109,14 +109,14 @@ export function createSubtitleGenerationController(
       }
       startup = null
       applyJob(job)
-      if (finished) return
+      if (finished) { return }
 
       const nextSubscription = dependencies.subscribeSubtitleJob(job.jobId, applyUpdate, {
         onProtocolError: () => {
-          if (isCurrentAttempt() && !finished) callbacks.onMessage(messages.generationRunning)
+          if (isCurrentAttempt() && !finished) { callbacks.onMessage(messages.generationRunning) }
         },
         onFatalError: (message) => {
-          if (!isCurrentAttempt() || finished) return
+          if (!isCurrentAttempt() || finished) { return }
           finished = true
           activeJob = null
           activeCallbacks = null
@@ -126,12 +126,12 @@ export function createSubtitleGenerationController(
         },
       })
       // A source may synchronously replay a terminal snapshot while subscribing.
-      if (!isCurrentAttempt() || finished) nextSubscription.close()
-      else subscription = nextSubscription
+      if (!isCurrentAttempt() || finished) { nextSubscription.close() }
+      else { subscription = nextSubscription }
     } catch (error) {
       if (isCurrentAttempt()) {
         startup = null
-        if (activeJob) cancelServerJob(activeJob)
+        if (activeJob) { cancelServerJob(activeJob) }
         activeJob = null
         activeCallbacks = null
         finished = true
@@ -204,14 +204,14 @@ export function useSubtitleGeneration({
 
   useEffect(() => () => controller.dispose(), [controller])
   useEffect(() => {
-    if (previousVideoIdRef.current === video?.id) return
+    if (previousVideoIdRef.current === video?.id) { return }
     previousVideoIdRef.current = video?.id
     controller.cancel()
     setStatus({ videoId: video?.id, isGenerating: false })
   }, [controller, video?.id])
 
   const generate = useCallback(async () => {
-    if (!video || referenceVideoDurationMs === undefined) return
+    if (!video || referenceVideoDurationMs === undefined) { return }
     const videoId = video.id
     await controller.generate(
       {
@@ -230,7 +230,7 @@ export function useSubtitleGeneration({
         },
         onCompleted: (job) => {
           const assets = buildGeneratedSubtitleAssets(job, referenceVideoDurationMs, messages)
-          if (assets.length > 0) onCompletedAssets(assets)
+          if (assets.length > 0) { onCompletedAssets(assets) }
         },
       },
     )
@@ -247,7 +247,7 @@ export function useSubtitleGeneration({
 
   const updateSourceLanguage = useCallback((language: string) => {
     setSourceLanguage(language)
-    if (!language) setTargetLanguage('')
+    if (!language) { setTargetLanguage('') }
   }, [])
 
   const isCurrentVideo = status.videoId === video?.id

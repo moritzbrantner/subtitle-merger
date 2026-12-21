@@ -166,7 +166,7 @@ async function transcribeFile(file, wasmUrl, modelId) {
           result: {
             ...result,
             attributes: {
-              ...(result.attributes ?? {}),
+              ...result.attributes,
               mediaAcquisition: "wasm-range",
               audioDecode: "webcodecs",
             },

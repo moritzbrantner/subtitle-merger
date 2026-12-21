@@ -48,21 +48,21 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn i64(&mut self) -> Result<i64, String> {
-        Ok(i64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(i64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn string(&mut self) -> Result<String, String> {
@@ -231,11 +231,12 @@ fn flatten_tracks(tracks: &[MergeTrack]) -> Vec<FlatCue> {
             continue;
         }
         let text = track_texts.join("\n");
-        if let Some(last) = output.last_mut() {
-            if last.end_ms == start_ms && last.text == text {
-                last.end_ms = end_ms;
-                continue;
-            }
+        if let Some(last) = output.last_mut()
+            && last.end_ms == start_ms
+            && last.text == text
+        {
+            last.end_ms = end_ms;
+            continue;
         }
         output.push(FlatCue {
             start_ms,
@@ -507,11 +508,12 @@ mod tests {
                 continue;
             }
             let text = track_texts.join("\n");
-            if let Some(last) = output.last_mut() {
-                if last.end_ms == start_ms && last.text == text {
-                    last.end_ms = end_ms;
-                    continue;
-                }
+            if let Some(last) = output.last_mut()
+                && last.end_ms == start_ms
+                && last.text == text
+            {
+                last.end_ms = end_ms;
+                continue;
             }
             output.push(FlatCue {
                 start_ms,

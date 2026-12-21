@@ -81,7 +81,7 @@ describe('subtitle export', () => {
 
     expect(track).toBeDefined()
     expect(firstItem).toBeDefined()
-    if (!track || !firstItem) return
+    if (!track || !firstItem) { return }
     const firstData = editableTextData(firstItem.data)
 
     firstItem.startMs = 1_000
@@ -133,7 +133,7 @@ describe('subtitle export', () => {
 
     expect(track).toBeDefined()
     expect(firstItem).toBeDefined()
-    if (!track || !firstItem) return
+    if (!track || !firstItem) { return }
     const firstData = editableTextData(firstItem.data)
 
     firstItem.startMs = 1_000

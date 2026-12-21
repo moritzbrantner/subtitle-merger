@@ -34,15 +34,15 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn blob(&mut self, max_len: usize, label: &str) -> Result<&'a [u8], String> {
@@ -145,8 +145,8 @@ fn validate_anchors(anchors: DriftAnchors, quantum_ms: u64) -> Result<(), String
         );
     }
     if quantum_ms > 1
-        && (anchors.expected_start_ms % quantum_ms != 0
-            || anchors.expected_end_ms % quantum_ms != 0)
+        && (!anchors.expected_start_ms.is_multiple_of(quantum_ms)
+            || !anchors.expected_end_ms.is_multiple_of(quantum_ms))
     {
         return Err(format!(
             "This subtitle format represents timing in {quantum_ms} ms steps, so expected anchors must use that precision."

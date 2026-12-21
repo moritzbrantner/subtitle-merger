@@ -198,23 +198,23 @@ impl IntoResponse for AppError {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), String> {
     init_tracing();
 
     let addr = env::var("SERVER_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:3000".to_string())
         .parse::<SocketAddr>()
-        .expect("SERVER_ADDR must be a valid socket address");
+        .map_err(|error| format!("SERVER_ADDR must be a valid socket address: {error}"))?;
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .expect("failed to bind backend listener");
+        .map_err(|error| format!("failed to bind backend listener on {addr}: {error}"))?;
 
     tracing::info!("backend listening on http://{addr}");
 
     axum::serve(listener, app())
         .await
-        .expect("backend server failed");
+        .map_err(|error| format!("backend server failed: {error}"))
 }
 
 fn app() -> Router {

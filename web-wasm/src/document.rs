@@ -374,11 +374,11 @@ fn serialize_srt(document: &SubtitleDocument) -> String {
 
 fn serialize_webvtt(document: &SubtitleDocument) -> String {
     let mut output = String::from("WEBVTT");
-    if let Some(title) = &document.title {
-        if !title.is_empty() {
-            output.push(' ');
-            output.push_str(title);
-        }
+    if let Some(title) = &document.title
+        && !title.is_empty()
+    {
+        output.push(' ');
+        output.push_str(title);
     }
     output.push('\n');
     for line in &document.vtt_header_lines {

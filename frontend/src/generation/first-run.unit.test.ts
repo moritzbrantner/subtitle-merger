@@ -93,7 +93,7 @@ describe('first use generation', () => {
 
   it('all phases including model setup have a label in every supported locale', () => {
     for (const locale of supportedLocales) {
-      for (const phase of subtitleJobPhases) expect(getMessages(locale).jobPhases[phase]).toBeTruthy()
+      for (const phase of subtitleJobPhases) { expect(getMessages(locale).jobPhases[phase]).toBeTruthy() }
     }
   })
 })
