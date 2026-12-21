@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@moenarch/editor-core": "github:moritzbrantner/editor-core#982ece206f538ee8cc708c2964828fa3300f8ad4",
-    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#2db8d56324e7a51e844d42a8add2f9379a2c4c98",
-    "@moritzbrantner/ui": "github:moritzbrantner/ui#ba5b5b81e997fa7e43250c27291a62ff0fd31211",
+    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#757aa225a5e32f21f30ce1d730428ed7ceba6511",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#6f7ee49ea747688bb3463a64cd981077974195b8",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
