@@ -52,7 +52,7 @@ jobs:
       # Cached, time-boxed apt (skips image-provided packages) instead of a bare apt-get that
       # can stall on azure.archive.ubuntu.com.
       - name: Install FFmpeg and Chromium system dependencies
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@3ceb12f8e98b841679e3b7bf9613c6d4314118b2 # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@394f23fe96e9d7efe9a8dc5acf9cdca42acaf77b # main
         with:
           packages: ffmpeg
           playwright_browsers: chromium
