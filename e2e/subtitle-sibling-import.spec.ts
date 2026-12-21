@@ -69,7 +69,8 @@ test('opens valid Subtitle Siblings and reports broken siblings from the File me
   await expect(
     page
       .locator("[data-slot='timeline-workbench-canvas']")
-      .locator("[data-slot='timeline-editor-track-header'][aria-label='English']"),
+      .locator("[data-slot='timeline-editor-track-header']")
+      .and(page.getByRole('button', { name: 'English', exact: true })),
   ).toBeVisible()
   await expect(
     page.getByTestId('subtitle-preview-cue').filter({ hasText: 'Ogres are like onions.' }),
