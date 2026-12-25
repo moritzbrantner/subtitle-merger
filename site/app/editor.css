@@ -68,8 +68,7 @@
   gap: 1px;
 }
 
-.subtitle-selection-label strong,
-.subtitle-selection-label span {
+.subtitle-selection-label strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

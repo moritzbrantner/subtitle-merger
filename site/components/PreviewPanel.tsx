@@ -1,13 +1,15 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import { SubtitleSelectionBar } from "./SubtitleSelectionBar";
 import { VideoSubtitleCue } from "./VideoSubtitleCue";
-import { defaultCuePlacement, type CuePlacement } from "../lib/editor-interaction";
+import type { CuePlacement } from "../lib/editor-interaction";
 import { formatClock } from "../lib/subtitles";
+import { adjacentLine, type ExportFormat } from "../lib/track-summary";
 import type { Cue, Track, VideoInspection } from "../lib/types";
 import {
   cueDraftKey,
   selectionMatches,
+  stackedCuePlacement,
   type CueSelection,
   type InlineCueEdit,
   type VisibleCue,
@@ -17,6 +19,10 @@ type Props = {
   videoRef: RefObject<HTMLVideoElement | null>;
   videoUrl: string;
   inspection: VideoInspection | undefined;
+  tracks: Track[];
+  positionMs: number;
+  exportFormat: ExportFormat;
+  seek: (milliseconds: number) => void;
   visibleCues: VisibleCue[];
   cuePlacements: Record<string, CuePlacement>;
   selectedCue: CueSelection | undefined;
@@ -38,6 +44,10 @@ export function PreviewPanel({
   videoRef,
   videoUrl,
   inspection,
+  tracks,
+  positionMs,
+  exportFormat,
+  seek,
   visibleCues,
   cuePlacements,
   selectedCue,
@@ -52,12 +62,17 @@ export function PreviewPanel({
   onBeginInlineEdit,
   onCommitInlineEdit,
 }: Props) {
+  const [unplayableUrl, setUnplayableUrl] = useState("");
+  const referenceTrack = tracks.find((track) => track.enabled) ?? tracks[0];
+  const previousLine = referenceTrack && adjacentLine(referenceTrack, positionMs, -1);
+  const nextLine = referenceTrack && adjacentLine(referenceTrack, positionMs, 1);
+
   return (
     <section className="preview-panel" aria-labelledby="preview-heading">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">Reference video</p>
-          <h2 id="preview-heading">Preview</h2>
+          <p className="eyebrow">Step 2</p>
+          <h2 id="preview-heading">Check that the texts line up</h2>
         </div>
         {inspection ? (
           <p className="container-label">
@@ -66,13 +81,14 @@ export function PreviewPanel({
         ) : null}
       </div>
 
-      <div className="video-stage">
-        {videoUrl ? (
+      <div className={`video-stage${videoUrl ? "" : tracks.length > 0 ? " is-mock" : " is-empty"}`}>
+        {videoUrl || tracks.length > 0 ? (
           <>
-            <video
+            {videoUrl ? <video
               ref={videoRef}
               src={videoUrl}
               controls
+              onError={() => setUnplayableUrl(videoUrl)}
               playsInline
               onTimeUpdate={(event) => onPositionChange(event.currentTarget.currentTime * 1000)}
               onLoadedMetadata={(event) => {
@@ -80,10 +96,13 @@ export function PreviewPanel({
                   onDurationChange(event.currentTarget.duration * 1000);
                 }
               }}
-            />
+            /> : null}
+            {!videoUrl && visibleCues.length === 0 ? (
+              <p className="stage-hint">No text at this time.</p>
+            ) : null}
             {visibleCues.length > 0 ? (
               <div className="subtitle-overlay" aria-live="off">
-                {visibleCues.map(({ track, trackIndex, cue, cueIndex }) => {
+                {visibleCues.map(({ track, cue, cueIndex }) => {
                   const key = cueDraftKey(track.id, cueIndex);
                   const editing = selectionMatches(inlineCueEdit, track.id, cueIndex);
                   return (
@@ -93,7 +112,7 @@ export function PreviewPanel({
                       trackTitle={track.title}
                       cueIndex={cueIndex}
                       text={cue.text}
-                      placement={cuePlacements[key] ?? defaultCuePlacement(trackIndex)}
+                      placement={cuePlacements[key] ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text)}
                       selected={selectionMatches(selectedCue, track.id, cueIndex)}
                       editable={Boolean(track.sourceBytes)}
                       editing={editing}
@@ -119,11 +138,37 @@ export function PreviewPanel({
           </>
         ) : (
           <div className="empty-stage">
-            <p>Select a reference video to start.</p>
-            <span>The browser may not be able to play every codec even when Rust can inspect its container.</span>
+            <p>Nothing to check yet</p>
+            <span>Add subtitle files in step 1. You do not need a video.</span>
           </div>
         )}
       </div>
+      {unplayableUrl && unplayableUrl === videoUrl ? (
+        <p className="error-line">
+          This browser cannot play the video, so the picture stays black. You can still merge subtitles, or try an MP4 (H.264) or WebM version.
+        </p>
+      ) : null}
+      {referenceTrack ? (
+        <div className="line-steps">
+          <button
+            type="button"
+            className="plain-button"
+            disabled={previousLine === undefined}
+            onClick={() => previousLine !== undefined && seek(previousLine)}
+          >
+            Previous line
+          </button>
+          <span className="time-readout">{formatClock(positionMs)}</span>
+          <button
+            type="button"
+            className="plain-button"
+            disabled={nextLine === undefined}
+            onClick={() => nextLine !== undefined && seek(nextLine)}
+          >
+            Next line
+          </button>
+        </div>
+      ) : null}
       {selectedCueContext ? (
         <SubtitleSelectionBar
           trackTitle={selectedCueContext.track.title}

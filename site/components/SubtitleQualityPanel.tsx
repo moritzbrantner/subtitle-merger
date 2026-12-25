@@ -24,14 +24,15 @@ export function SubtitleQualityPanel({
     <section className="quality-panel" aria-labelledby="quality-heading" aria-live="polite">
       <div className="quality-heading">
         <div>
-          <strong id="quality-heading">Quality diagnostics</strong>
+          <strong id="quality-heading">Easy to read?</strong>
           <small>
-            {report
-              ? `${report.diagnostics.length} findings across ${affectedCueCount} cues in ${trackTitle}`
-              : `Read-only Rust analysis for ${trackTitle}`}
+            {!report
+              ? `Checks reading speed, line length and gaps in ${trackTitle}`
+              : report.diagnostics.length === 0
+                ? `Reading speed, line length and gaps in ${trackTitle} are fine`
+                : `${report.diagnostics.length} remarks on ${affectedCueCount} lines in ${trackTitle}`}
           </small>
         </div>
-        {report ? <small>{report.profile.name}</small> : null}
       </div>
 
       <QualityPanelBody
@@ -55,23 +56,23 @@ function QualityPanelBody({
   if (!sourceAvailable) {
     return (
       <p className="quality-status">
-        Quality analysis needs the retained source subtitle document. Embedded tracks remain unavailable until extraction retains that rich source document.
+        Not available for text that comes from inside a video.
       </p>
     );
   }
   if (busy) {
-    return <p className="quality-status">Analyzing the accepted source document with Rust/WASM…</p>;
+    return <p className="quality-status">Checking…</p>;
   }
   if (error) {
     return <p className="quality-status error">{error}</p>;
   }
   if (!report) {
-    return <p className="quality-status">Select an editable source-backed track to analyze it.</p>;
+    return <p className="quality-status">Add a subtitle file to check it.</p>;
   }
   return (
     <>
       <details className="quality-profile">
-        <summary>Profile thresholds</summary>
+        <summary>Show the limits</summary>
         <dl>
           <div><dt>Reading speed</dt><dd>≤ {report.profile.maxCharactersPerSecond} chars/s</dd></div>
           <div><dt>Line length</dt><dd>≤ {report.profile.maxCharactersPerLine} chars</dd></div>
@@ -81,9 +82,7 @@ function QualityPanelBody({
           <div><dt>Analyzed</dt><dd>{report.analyzedCueCount} cues</dd></div>
         </dl>
       </details>
-      {report.diagnostics.length === 0 ? (
-        <p className="quality-status clean">No findings for this profile.</p>
-      ) : (
+      {report.diagnostics.length === 0 ? null : (
         <ol className="quality-list">
           {report.diagnostics.map((diagnostic, index) => (
             <li key={`${diagnostic.code}-${diagnostic.cueIndex}-${diagnostic.relatedCueIndex ?? "none"}-${index}`}>

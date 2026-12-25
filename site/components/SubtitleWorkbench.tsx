@@ -12,6 +12,7 @@ import { CueTable } from "./CueTable";
 import { ImportPanel } from "./ImportPanel";
 import { MergePanel } from "./MergePanel";
 import { PreviewPanel } from "./PreviewPanel";
+import { StatusBar, type DownloadProgress } from "./StatusBar";
 import { SubtitleTimeline } from "./SubtitleTimeline";
 import { SupportPanel } from "./SupportPanel";
 import { TrackDetailPanel } from "./TrackDetailPanel";
@@ -20,6 +21,15 @@ import { useCueEditor } from "../hooks/useCueEditor";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useSubtitleQuality } from "../hooks/useSubtitleQuality";
 import { emptyDriftCorrectionDraft } from "../lib/drift-view";
+import { exampleSubtitleFiles } from "../lib/example-files";
+import {
+  isSubtitleFile,
+  isVideoFile,
+  parsedFileNotice,
+  unreadableFileNotice,
+  unsupportedFileNotice,
+  type ImportNotice,
+} from "../lib/import-notice";
 import { inferTrackTitle } from "../lib/subtitles";
 import {
   downloadName,
@@ -28,9 +38,13 @@ import {
   triggerByteDownload,
   triggerDownload,
 } from "../lib/track-download";
+import { firstSharedMoment, inferLanguage, mergedFileName } from "../lib/track-summary";
 import type { Track, VideoInspection } from "../lib/types";
 import { generatedSubtitleTrack } from "../lib/browser-generation";
-import { transcribeReferenceVideo } from "../lib/browser-transcription";
+import {
+  transcribeReferenceVideo,
+  type BrowserTranscriptionProgress,
+} from "../lib/browser-transcription";
 import {
   inspectVideo,
   mergeTracks,
@@ -40,13 +54,32 @@ import {
 import {
   fileTrackId,
   formatByteCount,
+  maxOffsetMs,
   trackEnd,
   visibleCuesAt,
 } from "../lib/workbench";
 
+function carriesFiles(event: DragEvent) {
+  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+/** Reads the byte counts of one model file from a transcription progress message. */
+function modelFileProgress({ detail }: BrowserTranscriptionProgress) {
+  if (
+    typeof detail !== "object" || detail === null
+    || !("file" in detail) || typeof detail.file !== "string"
+    || !("loaded" in detail) || typeof detail.loaded !== "number"
+    || !("total" in detail) || typeof detail.total !== "number"
+  ) {
+    return undefined;
+  }
+  return { file: detail.file, loaded: detail.loaded, total: detail.total };
+}
+
 export function SubtitleWorkbench() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const inspectionAbortRef = useRef<AbortController | null>(null);
+  const generationAbortRef = useRef<AbortController | null>(null);
   const [videoFile, setVideoFile] = useState<File>();
   const [videoUrl, setVideoUrl] = useState("");
   const [inspection, setInspection] = useState<VideoInspection>();
@@ -54,10 +87,22 @@ export function SubtitleWorkbench() {
   const [selectedTrackId, setSelectedTrackId] = useState("");
   const [positionMs, setPositionMs] = useState(0);
   const [videoDurationMs, setVideoDurationMs] = useState(0);
-  const [warnings, setWarnings] = useState<string[]>([]);
+  const [videoWarnings, setVideoWarnings] = useState<string[]>([]);
+  const [notices, setNotices] = useState<ImportNotice[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [dragActive, setDragActive] = useState(false);
   const [generatingSubtitles, setGeneratingSubtitles] = useState(false);
+  const [modelDownload, setModelDownload] = useState<DownloadProgress>();
+  const [exportFormat, setExportFormat] = useState<MergeFormat>("srt");
+  const [lastDownload, setLastDownload] =
+    useState<{ name: string; tracks: Track[]; format: MergeFormat }>();
+
+  // The confirmation describes one download; any later change makes it stale.
+  const downloadedName =
+    lastDownload?.tracks === tracks && lastDownload.format === exportFormat
+      ? lastDownload.name
+      : "";
 
   useEffect(() => {
     return () => {
@@ -68,8 +113,56 @@ export function SubtitleWorkbench() {
   }, [videoUrl]);
 
   useEffect(() => {
-    return () => inspectionAbortRef.current?.abort();
+    return () => {
+      inspectionAbortRef.current?.abort();
+      generationAbortRef.current?.abort();
+    };
   }, []);
+
+  const addDroppedFiles = useStableCallback((files: File[]) => {
+    if (generatingSubtitles) {
+      setError("Subtitles are being generated. Wait for that to finish or cancel it, then add files.");
+      return;
+    }
+    const video = files.find(isVideoFile);
+    if (video) {
+      void loadVideo(video);
+    }
+    const others = files.filter((file) => !isVideoFile(file));
+    if (others.length > 0) {
+      void addSubtitleFiles(others);
+    }
+  });
+
+  // Listening on the window also keeps a missed drop from replacing the page with the file.
+  useEffect(() => {
+    function handleDragOver(event: DragEvent) {
+      if (carriesFiles(event)) {
+        event.preventDefault();
+        setDragActive(true);
+      }
+    }
+    function handleDragLeave(event: DragEvent) {
+      if (!event.relatedTarget) {
+        setDragActive(false);
+      }
+    }
+    function handleDrop(event: DragEvent) {
+      if (carriesFiles(event)) {
+        event.preventDefault();
+        setDragActive(false);
+        addDroppedFiles(Array.from(event.dataTransfer?.files ?? []));
+      }
+    }
+    window.addEventListener("dragover", handleDragOver);
+    window.addEventListener("dragleave", handleDragLeave);
+    window.addEventListener("drop", handleDrop);
+    return () => {
+      window.removeEventListener("dragover", handleDragOver);
+      window.removeEventListener("dragleave", handleDragLeave);
+      window.removeEventListener("drop", handleDrop);
+    };
+  }, [addDroppedFiles]);
 
   const {
     browserTranscriptionSupport,
@@ -94,10 +187,6 @@ export function SubtitleWorkbench() {
     [selectedTrackId, tracks],
   );
 
-  const selectedTrackIndex = selectedTrack
-    ? tracks.findIndex((track) => track.id === selectedTrack.id)
-    : -1;
-
   const seek = useStableCallback((milliseconds: number) => {
     const bounded = Math.min(durationMs, Math.max(0, milliseconds));
     setPositionMs(bounded);
@@ -118,6 +207,7 @@ export function SubtitleWorkbench() {
     setError,
     videoRef,
     positionMs,
+    exportFormat,
     seek,
   });
   const {
@@ -132,19 +222,21 @@ export function SubtitleWorkbench() {
     [inlineCueEdit, positionMs, tracks],
   );
 
-  async function handleVideoChange(event: ChangeEvent<HTMLInputElement>) {
+  function handleVideoChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
-    if (!file) {
-      return;
+    if (file) {
+      void loadVideo(file);
     }
+  }
 
+  async function loadVideo(file: File) {
     inspectionAbortRef.current?.abort();
     const controller = new AbortController();
     inspectionAbortRef.current = controller;
 
-    setBusy("Inspecting video container with Rust/WASM…");
+    setBusy("Looking for subtitles inside the video…");
     setError("");
-    setWarnings([]);
+    setVideoWarnings([]);
     setInspection(undefined);
     setVideoFile(file);
     setVideoDurationMs(0);
@@ -165,7 +257,7 @@ export function SubtitleWorkbench() {
         file,
         ({ phase, transferred }) => {
           if (inspectionAbortRef.current === controller) {
-            setBusy(`${phase}… ${formatByteCount(transferred)} read locally`);
+            setBusy(`${phase}… ${formatByteCount(transferred)} read on this device`);
           }
         },
         controller.signal,
@@ -183,7 +275,7 @@ export function SubtitleWorkbench() {
         const files = current.filter((track) => track.origin === "file");
         return [...embeddedTracks, ...files];
       });
-      setWarnings([
+      setVideoWarnings([
         ...result.warnings,
         ...result.unsupported.map(
           (track) => `${track.title} (${track.codec}): ${track.reason}`,
@@ -207,26 +299,39 @@ export function SubtitleWorkbench() {
     }
   }
 
-  async function handleSubtitleChange(event: ChangeEvent<HTMLInputElement>) {
+  function handleSubtitleChange(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (files.length === 0) {
-      return;
+    if (files.length > 0) {
+      void addSubtitleFiles(files);
     }
+  }
 
-    setBusy(`Parsing ${files.length === 1 ? files[0]?.name : `${files.length} subtitle files`} with Rust/WASM…`);
+  async function addSubtitleFiles(files: File[]) {
+    setBusy(`Reading ${files.length === 1 ? files[0]?.name : `${files.length} subtitle files`}…`);
     setError("");
 
     const imported: Track[] = [];
-    const importedWarnings: string[] = [];
+    const importNotices: ImportNotice[] = [];
     for (const file of files) {
+      if (!isSubtitleFile(file)) {
+        importNotices.push(unsupportedFileNotice(file.name));
+        continue;
+      }
       try {
         const sourceBytes = new Uint8Array(await file.arrayBuffer());
         const parsed = await parseSubtitle(file);
-        const track: Track = {
+        const notice = parsedFileNotice(file.name, parsed);
+        if (notice) {
+          importNotices.push(notice);
+        }
+        if (parsed.cues.length === 0) {
+          continue;
+        }
+        imported.push({
           id: fileTrackId(file),
           title: inferTrackTitle(file.name, videoFile?.name),
-          language: "und",
+          language: inferLanguage(file.name),
           format: parsed.format,
           codec: parsed.format,
           origin: "file",
@@ -236,12 +341,10 @@ export function SubtitleWorkbench() {
           offsetMs: 0,
           cues: parsed.cues,
           sourceBytes,
-        };
-        imported.push(track);
-        importedWarnings.push(...parsed.warnings.map((warning) => `${file.name}: ${warning}`));
+        });
       } catch (cause) {
-        importedWarnings.push(
-          `${file.name}: ${cause instanceof Error ? cause.message : "could not be parsed"}`,
+        importNotices.push(
+          unreadableFileNotice(file.name, cause instanceof Error ? cause.message : "Unknown error"),
         );
       }
     }
@@ -252,9 +355,16 @@ export function SubtitleWorkbench() {
       ...imported,
     ]);
     clearTrackBrowserState(importedIds);
-    setWarnings((current) => [...current, ...importedWarnings]);
+    setNotices(importNotices);
     if (!selectedTrackId && imported[0]) {
       setSelectedTrackId(imported[0].id);
+    }
+    // Without a video, open the preview at a moment that has text instead of at an empty 0:00.
+    if (!videoFile && imported.length > 0) {
+      setPositionMs(firstSharedMoment([
+        ...tracks.filter((track) => track.enabled && !importedIds.has(track.id)),
+        ...imported,
+      ]));
     }
     setBusy("");
   }
@@ -270,8 +380,11 @@ export function SubtitleWorkbench() {
     }
 
     const sourceVideo = videoFile;
+    const controller = new AbortController();
+    generationAbortRef.current = controller;
+    const modelFiles = new Map<string, DownloadProgress>();
     setGeneratingSubtitles(true);
-    setBusy("Preparing browser transcription…");
+    setBusy("Preparing the speech model…");
     setError("");
 
     try {
@@ -282,7 +395,16 @@ export function SubtitleWorkbench() {
           if (progress.message) {
             setBusy(progress.message);
           }
+          const file = modelFileProgress(progress);
+          if (file) {
+            modelFiles.set(file.file, file);
+            const files = [...modelFiles.values()];
+            const loaded = files.reduce((sum, item) => sum + item.loaded, 0);
+            const total = files.reduce((sum, item) => sum + item.total, 0);
+            setModelDownload(loaded < total ? { loaded, total } : undefined);
+          }
         },
+        controller.signal,
       );
       const generated = generatedSubtitleTrack(transcript, {
         name: sourceVideo.name,
@@ -290,7 +412,7 @@ export function SubtitleWorkbench() {
         lastModified: sourceVideo.lastModified,
       });
 
-      setBusy("Serializing generated subtitles with Rust/WASM…");
+      setBusy("Adding the generated subtitles…");
       const serialized = await mergeTracks([generated], "srt");
       const track: Track = {
         ...generated,
@@ -304,12 +426,16 @@ export function SubtitleWorkbench() {
       clearTrackBrowserState(generatedIds);
       setSelectedTrackId(track.id);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Browser subtitle generation failed.",
-      );
+      if (!controller.signal.aborted) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Browser subtitle generation failed.",
+        );
+      }
     } finally {
+      generationAbortRef.current = null;
+      setModelDownload(undefined);
       setGeneratingSubtitles(false);
       setBusy("");
     }
@@ -337,9 +463,10 @@ export function SubtitleWorkbench() {
     if (!Number.isFinite(offsetMs)) {
       return;
     }
+    const bounded = Math.max(-maxOffsetMs, Math.min(maxOffsetMs, Math.trunc(offsetMs)));
     setTracks((current) =>
       current.map((track) =>
-        track.id === id ? { ...track, offsetMs: Math.trunc(offsetMs) } : track,
+        track.id === id ? { ...track, offsetMs: bounded } : track,
       ),
     );
   }
@@ -360,6 +487,18 @@ export function SubtitleWorkbench() {
       next[index] = displaced;
       next[target] = moved;
       return next;
+    });
+  }
+
+  function swapIncludedTracks() {
+    setTracks((current) => {
+      const [first, second] = current.filter((track) => track.enabled);
+      if (!first || !second) {
+        return current;
+      }
+      return current.map((track) =>
+        track === first ? second : track === second ? first : track,
+      );
     });
   }
 
@@ -394,7 +533,7 @@ export function SubtitleWorkbench() {
   }
 
   async function downloadTrack(track: Track, format: "srt" | "vtt") {
-    setBusy(`Converting ${track.title} to ${format.toUpperCase()} with Rust/WASM…`);
+    setBusy(`Converting ${track.title}…`);
     setError("");
     try {
       const result = await mergeTracks([{ ...track, enabled: true }], format);
@@ -406,16 +545,14 @@ export function SubtitleWorkbench() {
     }
   }
 
-  async function downloadMerged(format: MergeFormat) {
-    setBusy(`Merging enabled tracks as ${format.toUpperCase()} with Rust/WASM…`);
+  async function downloadMerged() {
+    setBusy("Merging the files…");
     setError("");
     try {
-      const result = await mergeTracks(tracks, format);
-      triggerDownload(
-        result.content,
-        result.mimeType,
-        `merged-subtitles.${result.extension}`,
-      );
+      const result = await mergeTracks(tracks, exportFormat);
+      const name = mergedFileName(tracks.filter((track) => track.enabled), result.extension);
+      triggerDownload(result.content, result.mimeType, name);
+      setLastDownload({ name, tracks, format: exportFormat });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The subtitle tracks could not be merged.");
     } finally {
@@ -426,10 +563,12 @@ export function SubtitleWorkbench() {
   return (
     <div className="workbench">
       <ImportPanel
+        tracks={tracks}
         videoFile={videoFile}
         busy={busy}
-        error={error}
-        warnings={warnings}
+        dragActive={dragActive}
+        notices={notices}
+        videoWarnings={videoWarnings}
         generatingSubtitles={generatingSubtitles}
         browserTranscriptionSupport={browserTranscriptionSupport}
         browserTranscriptionModelId={browserTranscriptionModelId}
@@ -437,7 +576,12 @@ export function SubtitleWorkbench() {
         onBrowserTranscriptionModelChange={setBrowserTranscriptionModelId}
         onVideoChange={handleVideoChange}
         onSubtitleChange={handleSubtitleChange}
+        onAddExamples={() => void addSubtitleFiles(exampleSubtitleFiles())}
+        onDismissNotices={() => setNotices([])}
         onGenerateSubtitles={handleGenerateSubtitlesClick}
+        onToggleTrack={toggleTrack}
+        onMoveTrack={moveTrack}
+        onRemoveTrack={removeTrack}
       />
 
       <div className="video-editor-stack">
@@ -445,6 +589,10 @@ export function SubtitleWorkbench() {
           videoRef={videoRef}
           videoUrl={videoUrl}
           inspection={inspection}
+          tracks={tracks}
+          positionMs={positionMs}
+          exportFormat={exportFormat}
+          seek={seek}
           visibleCues={visibleCues}
           cuePlacements={editor.cuePlacements}
           selectedCue={selectedCue}
@@ -473,28 +621,36 @@ export function SubtitleWorkbench() {
           onSelectTrack={selectTrack}
           onSelectCue={editor.selectCue}
           onCommitTiming={editor.commitTimelineCueTiming}
+          onOffsetChange={setTrackOffset}
         />
       </div>
 
-      {tracks.length > 0 ? <MergePanel onDownload={downloadMerged} /> : null}
+      <MergePanel
+        tracks={tracks}
+        positionMs={positionMs}
+        format={exportFormat}
+        unsavedEditCount={Object.keys(cueDrafts).length}
+        busy={Boolean(busy)}
+        downloadedName={downloadedName}
+        onFormatChange={setExportFormat}
+        onSwap={swapIncludedTracks}
+        onDownload={() => void downloadMerged()}
+      />
 
       {selectedTrack ? (
         <TrackDetailPanel
           track={selectedTrack}
-          trackIndex={selectedTrackIndex}
-          trackCount={tracks.length}
+          tracks={tracks}
           history={editor.selectedHistory}
           hasCueDrafts={editor.selectedTrackHasDrafts}
           busy={busy}
           driftDraft={editor.driftDraft}
           quality={quality}
           seek={seek}
-          onMoveTrack={moveTrack}
+          onSelectTrack={selectTrack}
           onRestoreDocument={editor.restoreAcceptedDocument}
           onDownloadSource={downloadSourceTrack}
           onDownloadTrack={downloadTrack}
-          onRemoveTrack={removeTrack}
-          onOffsetChange={setTrackOffset}
           onDriftDraftChange={editor.setDriftDraftValue}
           onDriftClear={() => editor.setDriftDraft(emptyDriftCorrectionDraft())}
           onApplyDrift={editor.applyDriftCorrectionToTrack}
@@ -515,6 +671,14 @@ export function SubtitleWorkbench() {
       ) : null}
 
       <SupportPanel />
+
+      <StatusBar
+        busy={busy}
+        error={error}
+        download={modelDownload}
+        onCancel={generatingSubtitles ? () => generationAbortRef.current?.abort() : undefined}
+        onDismissError={() => setError("")}
+      />
     </div>
   );
 }

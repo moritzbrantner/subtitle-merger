@@ -1,4 +1,4 @@
-type BrowserTranscriptionProgress = {
+export type BrowserTranscriptionProgress = {
   stage?: string;
   message?: string;
   detail?: unknown;
@@ -183,14 +183,14 @@ export async function inspectBrowserTranscriptionSupport(): Promise<BrowserTrans
     ) {
       return {
         available: false,
-        reason: "WebCodecs audio decoding is not available in this browser.",
+        reason: "This browser cannot decode a video's sound (WebCodecs is missing). A current Chrome or Edge can. Merging subtitle files works without it.",
       };
     }
     const available = await runtime.supportsBrowserTranscription();
     if (!available) {
       return {
         available: false,
-        reason: "WebGPU is not available in this browser.",
+        reason: "It needs WebGPU, which this browser or graphics card does not offer. A current Chrome or Edge on a computer usually does. Merging subtitle files works without it.",
       };
     }
     return {
@@ -216,6 +216,7 @@ export async function transcribeReferenceVideo(
   file: File,
   modelId: string,
   onProgress?: (progress: BrowserTranscriptionProgress) => void,
+  signal?: AbortSignal,
 ) {
   if (!modelId) {
     throw new Error("Select a browser transcription model before generating subtitles.");
@@ -233,6 +234,7 @@ export async function transcribeReferenceVideo(
     throw new Error("Browser subtitle generation requires WebCodecs audio decoding.");
   }
 
+  signal?.throwIfAborted();
   return new Promise<BrowserTranscriptionResult>((resolve, reject) => {
     const worker = new Worker(
       `${basePath()}/audio-transcription-worker.js`,
@@ -245,8 +247,14 @@ export async function transcribeReferenceVideo(
         return;
       }
       settled = true;
+      signal?.removeEventListener("abort", abort);
       worker.terminate();
     };
+    const abort = () => {
+      finish();
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", abort, { once: true });
 
     worker.onmessage = (event: MessageEvent<BrowserTranscriptionWorkerMessage>) => {
       const message = event.data;

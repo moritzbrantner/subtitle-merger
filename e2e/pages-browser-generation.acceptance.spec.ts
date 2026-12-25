@@ -165,7 +165,7 @@ async function prepareBrowserRuntime(page: import('@playwright/test').Page) {
 }
 
 async function chooseVideo(page: import('@playwright/test').Page, fixturePath: string) {
-  const input = page.locator('input[type="file"]').first()
+  const input = page.getByLabel('Reference video', { exact: true })
   await input.setInputFiles(webmFixturePath)
   await expect.poll(() => input.evaluate((element) => {
     const fileInput = element as HTMLInputElement
@@ -245,9 +245,8 @@ test('edits subtitles directly in the video and scrubs the attached translation 
   await prepareBrowserRuntime(page)
   await page.goto('/')
 
-  const fileInputs = page.locator('input[type="file"]')
-  await fileInputs.nth(0).setInputFiles(webmFixturePath)
-  await fileInputs.nth(1).setInputFiles([
+  await page.getByLabel('Reference video', { exact: true }).setInputFiles(webmFixturePath)
+  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles([
     englishSubtitleFixturePath,
     germanSubtitleFixturePath,
   ])
@@ -297,6 +296,8 @@ test('edits subtitles directly in the video and scrubs the attached translation 
   await expect(textEditor).toBeVisible()
 
   const scrubber = page.getByTestId('timeline-scrubber')
+  // The mouse calls below use window coordinates, so the scrubber has to be inside the window.
+  await scrubber.scrollIntoViewIfNeeded()
   const scrubberBounds = await scrubber.boundingBox()
   expect(scrubberBounds).not.toBeNull()
   await page.mouse.click(
@@ -333,9 +334,8 @@ test('exports the edited subtitle track in its source format', async ({ page }) 
   await prepareBrowserRuntime(page)
   await page.goto('/')
 
-  const fileInputs = page.locator('input[type="file"]')
-  await fileInputs.nth(0).setInputFiles(webmFixturePath)
-  await fileInputs.nth(1).setInputFiles(englishSubtitleFixturePath)
+  await page.getByLabel('Reference video', { exact: true }).setInputFiles(webmFixturePath)
+  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles(englishSubtitleFixturePath)
 
   const cue = page
     .getByTestId('video-subtitle-cue')
@@ -366,4 +366,39 @@ test('exports the edited subtitle track in its source format', async ({ page }) 
   )
   expect(exported).not.toContain('Editable source subtitle')
   expect(exported).not.toContain('WEBVTT')
+})
+
+test('merges two subtitle files without a video and downloads the shown order', async ({ page }) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+
+  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles([
+    englishSubtitleFixturePath,
+    germanSubtitleFixturePath,
+  ])
+  const mergeStep = page.getByRole('region', { name: 'Choose the layout and download' })
+  await expect(mergeStep.getByText('Top to bottom: pages-editor.en, pages-editor.de')).toBeVisible()
+  await mergeStep.getByRole('button', { name: 'Swap top and bottom' }).click()
+
+  const downloadPromise = page.waitForEvent('download')
+  await mergeStep.getByRole('button', { name: 'Download merged file' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('pages-editor.de-en.srt')
+  await expect(mergeStep.getByText(/Download started: pages-editor\.de-en\.srt/)).toBeVisible()
+
+  const merged = (await readFile(await download.path(), 'utf8')).replace(/\r\n/g, '\n')
+  expect(merged).toContain('Direkt bearbeitbarer Untertitel\nEditable source subtitle')
+})
+
+test('explains a file without subtitles instead of adding an empty track', async ({ page }) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+
+  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles({
+    name: 'notes.srt',
+    mimeType: 'application/x-subrip',
+    buffer: Buffer.from('Just some notes.\n'),
+  })
+  await expect(page.getByText(/notes\.srt was not added/)).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Added subtitles' })).toHaveCount(0)
 })

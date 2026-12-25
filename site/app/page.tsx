@@ -6,9 +6,9 @@ export default function Home() {
       <header className="site-header">
         <div>
           <p className="eyebrow">Subtitle Merger · browser lab</p>
-          <h1>Inspect, generate, and merge subtitle tracks without uploading your media.</h1>
+          <h1>Merge two subtitle files into one</h1>
           <p className="lede">
-            Select a reference video, add existing subtitle files, or generate a timed track locally in your browser. Edit, align, compare, and export the result.
+            Show two subtitles at once, such as English and German. Add the files, check that they line up, choose which goes on top, and download one file.
           </p>
         </div>
         <a className="repo-link" href="https://github.com/moritzbrantner/subtitle-merger">
@@ -20,7 +20,7 @@ export default function Home() {
 
       <footer className="site-footer">
         <p>
-          Static Next.js + Rust/WASM. Video and subtitle bytes stay in this browser tab; no application server receives them.
+          Subtitles and videos are processed in this browser tab and are not sent anywhere. Closing the tab discards your edits, so download the result first.
         </p>
       </footer>
     </main>

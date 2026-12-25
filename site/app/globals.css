@@ -46,6 +46,7 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
+summary:focus-visible,
 .file-target:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -54,7 +55,7 @@ select:focus-visible,
 .page-shell {
   width: min(calc(100% - 40px), var(--max-width));
   margin: 0 auto;
-  padding: 56px 0 36px;
+  padding: 32px 0 36px;
 }
 
 .site-header {
@@ -62,16 +63,16 @@ select:focus-visible,
   justify-content: space-between;
   gap: 48px;
   align-items: flex-start;
-  padding-bottom: 36px;
+  padding-bottom: 24px;
   border-bottom: 1px solid var(--border);
 }
 
 .site-header h1 {
   max-width: 980px;
-  margin: 8px 0 14px;
-  font-size: clamp(2rem, 5vw, 4.7rem);
-  line-height: 0.98;
-  letter-spacing: -0.055em;
+  margin: 8px 0 10px;
+  font-size: clamp(1.9rem, 3.6vw, 3rem);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
   font-weight: 720;
 }
 
@@ -214,11 +215,6 @@ button.file-target:disabled:hover {
   font-size: 1.05rem;
 }
 
-.file-target span:last-of-type {
-  color: var(--muted);
-  line-height: 1.45;
-}
-
 .browser-generation-panel {
   min-height: 150px;
   display: grid;
@@ -346,7 +342,7 @@ button.file-target:disabled:hover {
 
 .video-stage {
   position: relative;
-  min-height: 480px;
+  min-height: 360px;
   display: grid;
   place-items: center;
   background: #020304;
@@ -356,8 +352,8 @@ button.file-target:disabled:hover {
 .video-stage video {
   display: block;
   width: 100%;
-  max-height: 72vh;
-  min-height: 480px;
+  max-height: max(360px, 58vh);
+  min-height: 360px;
   object-fit: contain;
 }
 
@@ -383,7 +379,8 @@ button.file-target:disabled:hover {
 
 .video-subtitle-cue-shell {
   position: absolute;
-  max-width: min(84%, 1000px);
+  width: max-content;
+  max-width: min(92%, 1000px);
   transform: translate(-50%, -50%);
   pointer-events: auto;
 }

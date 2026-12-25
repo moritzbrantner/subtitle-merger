@@ -2,7 +2,23 @@ import type {
   BrowserTranscriptionModel,
   BrowserTranscriptionSupport,
 } from "./browser-transcription";
+import { defaultCuePlacement } from "./editor-interaction";
+import { linesBelow, type ExportFormat } from "./track-summary";
 import type { Cue, Track } from "./types";
+
+/** Whole-track shifts are limited to a day either way. */
+export const maxOffsetMs = 86_400_000;
+
+// Unquantized encoder plus merged decoder of each onnx-community model.
+const modelDownloadSizes: Record<string, string> = {
+  "onnx-community/whisper-tiny": "150 MB",
+  "onnx-community/whisper-base": "290 MB",
+  "onnx-community/whisper-small": "970 MB",
+};
+
+export function modelDownloadSize(modelId: string) {
+  return modelDownloadSizes[modelId];
+}
 
 export type CueDraft = {
   startMs: string;
@@ -85,10 +101,10 @@ export function browserGenerationTitle(
   model: BrowserTranscriptionModel | undefined,
 ) {
   if (!support) {
-    return "Checking WebGPU…";
+    return "Checking this browser…";
   }
   if (!support.available) {
-    return "WebGPU unavailable";
+    return "Not available in this browser";
   }
   return model ? `Generate with ${model.label}` : "Select a Whisper model";
 }
@@ -98,12 +114,12 @@ export function browserGenerationDescription(
   model: BrowserTranscriptionModel | undefined,
 ) {
   if (!support) {
-    return "Checking whether this browser can run local transcription.";
+    return "Checking whether this browser can turn speech into subtitles.";
   }
   if (!support.available) {
     return support.reason;
   }
-  return model?.description ?? "Choose a reviewed browser Whisper model.";
+  return model?.description ?? "Choose a Whisper model.";
 }
 
 export function formatByteCount(bytes: number) {
@@ -151,4 +167,22 @@ export function visibleCuesAt(
   return track && cue
     ? [...active, { track, trackIndex, cue, cueIndex: inlineCueEdit.cueIndex }]
     : active;
+}
+
+/** Where a cue appears in the preview until it is moved by hand, in the order the export uses. */
+export function stackedCuePlacement(
+  tracks: Track[],
+  positionMs: number,
+  format: ExportFormat,
+  trackId: string,
+  text: string,
+) {
+  const height = linesBelow(tracks, trackId, format);
+  const visible = visibleCuesAt(tracks, positionMs, undefined);
+  const below = tracks
+    .filter((track) => track.enabled && linesBelow(tracks, track.id, format) < height)
+    .map((track) =>
+      visible.find((item) => item.track.id === track.id)?.cue.text.split("\n").length ?? 1,
+    );
+  return defaultCuePlacement([...below, text.split("\n").length]);
 }

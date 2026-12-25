@@ -5,6 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { AlignmentControls } from "./AlignmentControls";
 import { CueTimelineBlock } from "./CueTimelineBlock";
 import { timelineMillisecondsFromPointer } from "../lib/editor-interaction";
 import { formatClock } from "../lib/subtitles";
@@ -78,6 +79,7 @@ type Props = {
   onSelectTrack: (trackId: string) => void;
   onSelectCue: TrackCueBlocksProps["onSelectCue"];
   onCommitTiming: TrackCueBlocksProps["onCommitTiming"];
+  onOffsetChange: (trackId: string, offsetMs: number) => void;
 };
 
 export function SubtitleTimeline({
@@ -93,6 +95,7 @@ export function SubtitleTimeline({
   onSelectTrack,
   onSelectCue,
   onCommitTiming,
+  onOffsetChange,
 }: Props) {
   const timelineScrubPointerRef = useRef<number | undefined>(undefined);
 
@@ -153,93 +156,90 @@ export function SubtitleTimeline({
     }
   }
 
+  if (tracks.length === 0) {
+    return null;
+  }
+
   return (
     <section className="tracks-panel" aria-labelledby="tracks-heading">
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Timeline</p>
-          <h2 id="tracks-heading">Subtitle tracks</h2>
+      <h3 id="tracks-heading">Timeline</h3>
+      <div className="timeline" data-testid="subtitle-timeline">
+        <div
+          className="timeline-ruler"
+          role="slider"
+          tabIndex={0}
+          aria-label="Video timeline"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(durationMs)}
+          aria-valuenow={Math.round(positionMs)}
+          aria-valuetext={formatClock(positionMs)}
+          data-testid="timeline-scrubber"
+          onPointerDown={beginTimelineScrub}
+          onPointerMove={moveTimelineScrub}
+          onPointerUp={endTimelineScrub}
+          onPointerCancel={endTimelineScrub}
+          onKeyDown={handleTimelineKeyDown}
+        >
+          <span>0</span>
+          <span>{formatClock(durationMs / 2)}</span>
+          <span>{formatClock(durationMs)}</span>
         </div>
-        <p className="time-readout">{formatClock(positionMs)}</p>
-      </div>
-
-      {tracks.length === 0 ? (
-        <p className="empty-copy">
-          Embedded text tracks appear here after video inspection. You can also add subtitle files before or after selecting a video.
-        </p>
-      ) : (
-        <div className="timeline" data-testid="subtitle-timeline">
-          <div
-            className="timeline-ruler"
-            role="slider"
-            tabIndex={0}
-            aria-label="Video timeline"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(durationMs)}
-            aria-valuenow={Math.round(positionMs)}
-            aria-valuetext={formatClock(positionMs)}
-            data-testid="timeline-scrubber"
-            onPointerDown={beginTimelineScrub}
-            onPointerMove={moveTimelineScrub}
-            onPointerUp={endTimelineScrub}
-            onPointerCancel={endTimelineScrub}
-            onKeyDown={handleTimelineKeyDown}
-          >
-            <span>0</span>
-            <span>{formatClock(durationMs / 2)}</span>
-            <span>{formatClock(durationMs)}</span>
-          </div>
-          {tracks.map((track) => (
-            <div className="timeline-row" key={track.id}>
-              <div className={`track-label${selectedTrackId === track.id ? " is-selected" : ""}`}>
-                <input
-                  type="checkbox"
-                  checked={track.enabled}
-                  aria-label={`Enable ${track.title}`}
-                  onChange={() => onToggleTrack(track.id)}
-                />
-                <button
-                  type="button"
-                  className="track-select-button"
-                  aria-pressed={selectedTrackId === track.id}
-                  onClick={() => onSelectTrack(track.id)}
-                >
-                  <strong>{track.title}</strong>
-                  <small>
-                    {track.origin === "embedded" ? "embedded" : track.filename} · {track.codec} · {track.cues.length} cues
-                    {track.offsetMs !== 0 ? ` · offset ${track.offsetMs > 0 ? "+" : ""}${track.offsetMs} ms` : ""}
-                  </small>
-                </button>
-              </div>
-              <div
-                className="cue-lane"
-                data-testid="subtitle-timeline-lane"
-                data-track-id={track.id}
-                onPointerDown={beginTimelineScrub}
-                onPointerMove={moveTimelineScrub}
-                onPointerUp={endTimelineScrub}
-                onPointerCancel={endTimelineScrub}
+        {tracks.map((track) => (
+          <div className="timeline-row" key={track.id}>
+            <div className={`track-label${selectedTrackId === track.id ? " is-selected" : ""}`}>
+              <input
+                type="checkbox"
+                checked={track.enabled}
+                aria-label={`Show ${track.title} and include it in the merged file`}
+                onChange={() => onToggleTrack(track.id)}
+              />
+              <button
+                type="button"
+                className="track-select-button"
+                aria-pressed={selectedTrackId === track.id}
+                onClick={() => onSelectTrack(track.id)}
               >
-                <span
-                  className="timeline-playhead"
-                  aria-hidden="true"
-                  style={{ left: `${Math.min(100, Math.max(0, (positionMs / durationMs) * 100))}%` }}
-                />
-                <TrackCueBlocks
-                  track={track}
-                  timelineDurationMs={durationMs}
-                  cueDrafts={cueDrafts}
-                  selectedCue={selectedCue}
-                  busy={Boolean(busy)}
-                  onSelectCue={onSelectCue}
-                  onSeek={seek}
-                  onCommitTiming={onCommitTiming}
-                />
-              </div>
+                <strong>{track.title}</strong>
+                <small>
+                  {track.origin === "embedded" ? "embedded" : track.filename} · {track.cues.length} {track.cues.length === 1 ? "line" : "lines"}
+                  {track.offsetMs !== 0 ? ` · offset ${track.offsetMs > 0 ? "+" : ""}${track.offsetMs} ms` : ""}
+                </small>
+              </button>
             </div>
-          ))}
-        </div>
-      )}
+            <div
+              className="cue-lane"
+              data-testid="subtitle-timeline-lane"
+              data-track-id={track.id}
+              onPointerDown={beginTimelineScrub}
+              onPointerMove={moveTimelineScrub}
+              onPointerUp={endTimelineScrub}
+              onPointerCancel={endTimelineScrub}
+            >
+              <span
+                className="timeline-playhead"
+                aria-hidden="true"
+                style={{ left: `${Math.min(100, Math.max(0, (positionMs / durationMs) * 100))}%` }}
+              />
+              <TrackCueBlocks
+                track={track}
+                timelineDurationMs={durationMs}
+                cueDrafts={cueDrafts}
+                selectedCue={selectedCue}
+                busy={Boolean(busy)}
+                onSelectCue={onSelectCue}
+                onSeek={seek}
+                onCommitTiming={onCommitTiming}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="merge-note">
+        Each bar is one line of text. Drag along the timeline to move to another time.
+        <span className="wide-only"> Drag a bar to change when its line is shown, or drag its ends.</span>
+        <span className="narrow-only"> To change the time of a single line, use “Edit a file” below or a wider screen.</span>
+      </p>
+      <AlignmentControls tracks={tracks} onOffsetChange={onOffsetChange} />
     </section>
   );
 }

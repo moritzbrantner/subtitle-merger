@@ -1,3 +1,4 @@
+import type { ExportFormat } from "./track-summary";
 import type {
   ParsedSubtitle,
   SubtitleQualityReport,
@@ -24,7 +25,7 @@ export type VideoInspectionProgress = {
   fileSize: number;
 };
 
-export type MergeFormat = "ass" | "srt" | "vtt";
+export type MergeFormat = ExportFormat;
 
 export type MergeResult = {
   content: string;
