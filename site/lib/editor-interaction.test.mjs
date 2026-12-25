@@ -15,9 +15,15 @@ describe("direct subtitle editor interactions", () => {
   });
 
   test("gives translation tracks distinct default vertical positions", () => {
-    expect(defaultCuePlacement(0)).toEqual({ xPercent: 50, yPercent: 82 });
-    expect(defaultCuePlacement(1)).toEqual({ xPercent: 50, yPercent: 75 });
-    expect(defaultCuePlacement(20)).toEqual({ xPercent: 50, yPercent: 4 });
+    expect(defaultCuePlacement([1])).toEqual({ xPercent: 50, yPercent: 82 });
+    expect(defaultCuePlacement([1, 1])).toEqual({ xPercent: 50, yPercent: 70 });
+    expect(defaultCuePlacement(Array(21).fill(1))).toEqual({ xPercent: 50, yPercent: 4 });
+  });
+
+  test("leaves room for texts of several lines", () => {
+    expect(defaultCuePlacement([2]).yPercent).toBe(78);
+    expect(defaultCuePlacement([2, 1]).yPercent).toBe(62);
+    expect(defaultCuePlacement([2, 2]).yPercent).toBe(58);
   });
 
   test("maps pointer position to a clamped timeline playhead", () => {

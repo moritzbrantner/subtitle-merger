@@ -1,15 +1,12 @@
 export function SupportPanel() {
   return (
     <section className="support-panel" aria-labelledby="support-heading">
-      <div>
-        <p className="eyebrow">Embedded subtitle support</p>
-        <h2 id="support-heading">Text tracks are extracted; bitmap tracks stay explicit.</h2>
-      </div>
+      <h2 id="support-heading">Which subtitles can be read from a video</h2>
       <p>
-        MP4/MOV extraction covers tx3g, WebVTT (wvtt), and TTML (stpp). Matroska/WebM covers UTF-8, WebVTT, ASS/SSA, and USF text tracks. PGS, VobSub, and other bitmap subtitle codecs are reported as unsupported rather than silently discarded.
+        MP4 and MOV: tx3g, WebVTT and TTML text. MKV and WebM: plain text, WebVTT, ASS/SSA and USF. Subtitles stored as pictures (PGS on Blu-ray, VobSub on DVD) cannot be read; the page lists them when it finds them.
       </p>
       <p>
-        Video inspection runs in a Web Worker and streams only the byte ranges requested by Rust. MP4 metadata reads are capped at 64 MiB, coalesced subtitle-sample reads at 4 MiB, and Matroska subtitle blocks at 16 MiB. No server fallback is used.
+        Large videos are fine: only the parts of the file that hold subtitles are read, on this device.
       </p>
     </section>
   );

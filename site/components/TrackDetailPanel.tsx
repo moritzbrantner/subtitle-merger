@@ -9,8 +9,7 @@ import { shiftedTime, trackOriginLabel } from "../lib/workbench";
 
 type Props = {
   track: Track;
-  trackIndex: number;
-  trackCount: number;
+  tracks: Track[];
   history: DocumentHistory | undefined;
   hasCueDrafts: boolean;
   busy: string;
@@ -21,12 +20,10 @@ type Props = {
     qualityBusy: boolean;
   };
   seek: (milliseconds: number) => void;
-  onMoveTrack: (trackId: string, direction: -1 | 1) => void;
+  onSelectTrack: (trackId: string) => void;
   onRestoreDocument: (track: Track, direction: "undo" | "redo") => void;
   onDownloadSource: (track: Track) => void;
   onDownloadTrack: (track: Track, format: "srt" | "vtt") => void;
-  onRemoveTrack: (trackId: string) => void;
-  onOffsetChange: (trackId: string, offsetMs: number) => void;
   onDriftDraftChange: (
     anchor: "first" | "second",
     field: "sourceMs" | "referenceMs",
@@ -39,20 +36,17 @@ type Props = {
 
 export function TrackDetailPanel({
   track,
-  trackIndex,
-  trackCount,
+  tracks,
   history,
   hasCueDrafts,
   busy,
   driftDraft,
   quality,
   seek,
-  onMoveTrack,
+  onSelectTrack,
   onRestoreDocument,
   onDownloadSource,
   onDownloadTrack,
-  onRemoveTrack,
-  onOffsetChange,
   onDriftDraftChange,
   onDriftClear,
   onApplyDrift,
@@ -70,7 +64,7 @@ export function TrackDetailPanel({
     <section className="detail-panel" aria-labelledby="detail-heading">
       <div className="section-heading detail-heading">
         <div>
-          <p className="eyebrow">Track detail</p>
+          <p className="eyebrow">Optional · Edit a file</p>
           <h2 id="detail-heading">{track.title}</h2>
           <p className="track-meta">
             {trackOriginLabel(track)} · {track.format}
@@ -79,29 +73,13 @@ export function TrackDetailPanel({
           </p>
         </div>
         <div className="detail-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={trackIndex <= 0}
-            onClick={() => onMoveTrack(track.id, -1)}
-          >
-            Move up
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={trackIndex < 0 || trackIndex >= trackCount - 1}
-            onClick={() => onMoveTrack(track.id, 1)}
-          >
-            Move down
-          </button>
           {track.sourceBytes ? (
             <>
               <button
                 type="button"
                 className="secondary-button"
                 disabled={Boolean(busy) || hasCueDrafts || !history?.undo.length}
-                title={hasCueDrafts ? "Save pending cue drafts before undoing accepted edits." : undefined}
+                title={hasCueDrafts ? "Save your edited lines first." : undefined}
                 onClick={() => onRestoreDocument(track, "undo")}
               >
                 Undo edit
@@ -110,30 +88,69 @@ export function TrackDetailPanel({
                 type="button"
                 className="secondary-button"
                 disabled={Boolean(busy) || hasCueDrafts || !history?.redo.length}
-                title={hasCueDrafts ? "Save pending cue drafts before redoing accepted edits." : undefined}
+                title={hasCueDrafts ? "Save your edited lines first." : undefined}
                 onClick={() => onRestoreDocument(track, "redo")}
               >
                 Redo edit
               </button>
-              <button type="button" onClick={() => onDownloadSource(track)}>Download source</button>
+              <button
+                type="button"
+                title="This file with your saved edits, in its own format and without the shift from step 2."
+                onClick={() => onDownloadSource(track)}
+              >
+                Download source
+              </button>
             </>
           ) : null}
-          <button type="button" onClick={() => onDownloadTrack(track, "srt")}>Convert to SRT</button>
-          <button type="button" onClick={() => onDownloadTrack(track, "vtt")}>Convert to VTT</button>
-          <button type="button" className="secondary-button" onClick={() => onRemoveTrack(track.id)}>Remove</button>
+          <button
+            type="button"
+            title="This file alone, with your saved edits and the shift from step 2."
+            onClick={() => onDownloadTrack(track, "srt")}
+          >
+            Download as SRT
+          </button>
+          <button
+            type="button"
+            title="This file alone, with your saved edits and the shift from step 2."
+            onClick={() => onDownloadTrack(track, "vtt")}
+          >
+            Download as WebVTT
+          </button>
         </div>
       </div>
 
-      <label className="offset-control">
-        <span>Track offset (milliseconds)</span>
-        <input
-          type="number"
-          step="100"
-          value={track.offsetMs}
-          onChange={(event) => onOffsetChange(track.id, Number(event.currentTarget.value))}
-        />
-        <small>Positive values delay this track; negative values move it earlier. Preview plus converted and merged exports use this offset; Download source preserves source-document timing.</small>
-      </label>
+      {tracks.length > 1 ? (
+        <label className="track-picker">
+          <span>File to edit</span>
+          <select value={track.id} onChange={(event) => onSelectTrack(event.currentTarget.value)}>
+            {tracks.map((option) => (
+              <option key={option.id} value={option.id}>{option.title}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+
+      {track.sourceBytes ? null : (
+        <p className="merge-note">
+          This text comes from inside the video and cannot be edited here. It can still be shifted, converted and merged.
+        </p>
+      )}
+
+      {children}
+
+      {track.sourceBytes ? (
+        <details className="editing-help">
+          <summary>How editing works</summary>
+          <ul>
+            <li>Change a time or text in the table, then press Save. Times leave out any shift set in step 2.</li>
+            <li>“Split at playhead” cuts a line in two at the current preview time and at the text cursor.</li>
+            <li>“Merge next” joins a line with the one after it, including edits you have not saved.</li>
+            <li>In the timeline, drag a bar to move a line, or drag its ends. With the keyboard, Left and Right move by 0.1 seconds, with Shift by one second.</li>
+            <li>“Undo edit” and “Redo edit” cover saved edits, not the shift or the order of files.</li>
+            <li>ASS, SSA and WebVTT text shows its formatting codes, so editing does not lose them.</li>
+          </ul>
+        </details>
+      ) : null}
 
       <DriftCorrectionPanel
         trackTitle={track.title}
@@ -155,18 +172,6 @@ export function TrackDetailPanel({
         error={quality.qualityError}
         onSelectCue={selectQualityCue}
       />
-
-      {track.sourceBytes ? (
-        <p className="merge-note">
-          Cue timing, text, split, merge, timeline timing, and two-anchor drift correction are applied atomically through Rust before replacing this track. Drift anchors capture a cue's accepted source start against the current reference playhead; the whole-track offset stays separate. Drag a cue to move it; drag its edge handles to resize it. Keyboard focus on the cue or handles uses Left/Right for 100 ms and Shift+Left/Right for one second. Timeline editing and drift application are disabled while there are unsaved cue drafts. Split uses the current video playhead and the source-text caret; Merge next includes any unsaved drafts for both cues. Undo/redo keeps accepted source-document states in bounded browser memory and reparses a restored state through Rust. Track offset and track ordering are not part of this source-edit history. For ASS/SSA and marked-up WebVTT, the source-text field intentionally exposes format markup so editing text does not silently discard it.
-        </p>
-      ) : (
-        <p className="merge-note">
-          Embedded tracks are read-only in this slice because their extracted source document is not retained yet. They can still be offset, reordered, converted, and merged.
-        </p>
-      )}
-
-      {children}
     </section>
   );
 }

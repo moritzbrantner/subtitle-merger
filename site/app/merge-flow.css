@@ -1,0 +1,653 @@
+/* The add, check, download steps, and how the editor adapts to a phone. */
+
+.workbench,
+.video-editor-stack {
+  min-width: 0;
+}
+
+.workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workbench h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.plain-button {
+  min-height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.plain-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.plain-button:disabled,
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.primary-button {
+  min-height: 48px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--background);
+  padding: 10px 22px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+/* Step 1 */
+
+.input-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.file-target-hint {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.subtitle-target {
+  align-items: center;
+  min-height: 170px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 6px;
+  text-align: center;
+}
+
+.subtitle-target.is-dragging {
+  border-color: var(--accent);
+  background: rgba(123, 214, 255, 0.1);
+}
+
+.file-target-button {
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--background);
+  padding: 11px 20px;
+  font-weight: 650;
+}
+
+.example-line {
+  margin: 14px 0 0;
+  color: var(--muted);
+}
+
+.import-notices {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.import-notices ul {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-notices > ul > li {
+  border-left: 2px solid var(--warning);
+  background: rgba(255, 210, 138, 0.06);
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+
+.import-notices > ul > .is-error {
+  border-left-color: var(--danger);
+  background: rgba(255, 155, 155, 0.06);
+}
+
+.import-notices p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.import-notices summary {
+  padding: 8px 0 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.import-notices details li {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.track-list,
+.alignment-controls ul {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  list-style: none;
+}
+
+.track-list li,
+.alignment-controls li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+}
+
+.track-list li + li,
+.alignment-controls li + li {
+  border-top: 1px solid var(--border);
+}
+
+.track-list li.is-off strong {
+  color: var(--muted);
+}
+
+.track-list-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.track-list-name input,
+.track-label input,
+.format-choice input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.track-list-name > span,
+.shift-name {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.track-list small,
+.shift-name small,
+.format-choice small {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.track-list-actions,
+.shift-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.track-list-actions .plain-button {
+  min-width: 40px;
+}
+
+.browser-model-control:last-child {
+  align-content: center;
+  grid-row: 1 / -1;
+  border-bottom: 0;
+}
+
+.optional-heading {
+  padding: 28px 0 12px;
+}
+
+/* Step 2 */
+
+.preview-panel > .section-heading {
+  margin-bottom: 16px;
+}
+
+.video-stage.is-empty {
+  min-height: 0;
+}
+
+.video-stage.is-empty .empty-stage {
+  padding: 36px 24px;
+}
+
+.video-stage.is-mock {
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  width: 100%;
+}
+
+.stage-hint {
+  margin: 0;
+  color: var(--muted);
+}
+
+.preview-panel > .error-line {
+  margin: 0;
+}
+
+.line-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 8px 24px;
+  border-top: 1px solid var(--border);
+}
+
+.tracks-panel > h3 {
+  margin-bottom: 10px;
+}
+
+.tracks-panel > .merge-note {
+  margin: 12px 0 0;
+}
+
+.alignment-controls {
+  padding-top: 24px;
+}
+
+.alignment-controls .merge-note {
+  margin-top: 12px;
+}
+
+.shift-actions {
+  align-items: center;
+}
+
+.shift-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.shift-input input,
+.track-picker select {
+  min-height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--text);
+  padding: 7px 10px;
+  font: inherit;
+}
+
+.shift-input input {
+  width: 7rem;
+}
+
+/* Step 3 */
+
+.merge-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+
+.format-choice {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.format-choice legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.format-choice label {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.format-choice label:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.format-choice label > span {
+  display: grid;
+  gap: 3px;
+}
+
+.result-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  aspect-ratio: 16 / 8;
+  margin-top: 10px;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: linear-gradient(#26303c, #0c1016);
+}
+
+.result-frame p {
+  margin: 0;
+  color: white;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  text-align: center;
+  text-shadow: 0 0 3px black, 0 1px 2px black;
+  white-space: pre-line;
+}
+
+.result-frame .result-empty {
+  margin: auto;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.result-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.merge-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 22px 0 14px;
+}
+
+.merge-download p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.merge-warning {
+  margin: 0 0 12px;
+  color: var(--warning);
+  line-height: 1.5;
+}
+
+/* Editing one file */
+
+.detail-heading > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.track-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.track-picker select {
+  max-width: 100%;
+}
+
+.editing-help {
+  margin: 16px 0 18px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.editing-help summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.cue-actions button,
+.detail-actions button {
+  min-height: 40px;
+}
+
+.cue-actions button:not(.secondary-button) {
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.cue-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.support-panel h2 {
+  margin: 0;
+}
+
+/* Progress and errors */
+
+.status-bar:not(.is-shown) {
+  position: absolute;
+}
+
+.status-bar.is-shown {
+  position: sticky;
+  z-index: 10;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+.status-bar p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.download-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.download-progress progress {
+  width: 160px;
+  accent-color: var(--accent);
+}
+
+.narrow-only {
+  display: none;
+}
+
+/* A finger that starts on the timeline can still scroll the page up and down. */
+@media (pointer: coarse) {
+  .timeline-ruler,
+  .cue-lane,
+  .cue-block-shell.is-editable .cue-block {
+    touch-action: pan-y;
+  }
+}
+
+@media (max-width: 900px) {
+  .page-shell {
+    padding-top: 20px;
+  }
+
+  .site-header,
+  .section-heading {
+    gap: 12px;
+  }
+
+  .input-grid,
+  .merge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .repo-link {
+    padding: 11px 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .import-panel,
+  .tracks-panel,
+  .merge-panel,
+  .detail-panel,
+  .support-panel {
+    padding: 16px;
+  }
+
+  .preview-panel > .section-heading {
+    padding: 16px 16px 0;
+  }
+
+  .wide-only {
+    display: none;
+  }
+
+  .narrow-only {
+    display: inline;
+  }
+
+  /* Bars are only a few pixels wide here, so resizing them by finger would be guesswork. */
+  .cue-resize-handle {
+    display: none;
+  }
+
+  .timeline-ruler {
+    padding: 14px 0;
+  }
+
+  .video-stage.is-mock {
+    min-height: 260px;
+  }
+
+  .video-subtitle-cue {
+    font-size: 0.9rem;
+  }
+
+  .import-notices {
+    flex-direction: column;
+  }
+
+  .track-list li,
+  .alignment-controls li {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .line-steps {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .plain-button {
+    white-space: nowrap;
+  }
+
+  .shift-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .shift-input input {
+    width: 4.6rem;
+    padding: 7px;
+  }
+
+  .shift-actions .plain-button {
+    padding: 7px;
+  }
+
+  .detail-heading {
+    align-items: flex-start;
+  }
+
+  .merge-download .primary-button {
+    width: 100%;
+  }
+
+  .browser-model-control select,
+  .cue-field input {
+    min-height: 40px;
+  }
+
+  /* Each line of text becomes a small form instead of a table row wider than the screen. */
+  .cue-table-wrap {
+    max-height: 70vh;
+  }
+
+  .cue-table,
+  .cue-table tbody {
+    display: block;
+  }
+
+  .cue-table thead {
+    display: none;
+  }
+
+  .cue-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .cue-table td,
+  .cue-table td:first-child,
+  .cue-table td:nth-child(2) {
+    width: auto;
+    border-bottom: 0;
+  }
+
+  .cue-table td:nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
+  .cue-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 5px;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .cue-field,
+  .cue-field textarea {
+    min-width: 0;
+  }
+}

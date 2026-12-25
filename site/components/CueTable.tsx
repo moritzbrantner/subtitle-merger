@@ -55,7 +55,7 @@ const CueTableRow = memo(function CueTableRow({
   const hasDraft = Boolean(cueDraft);
   return (
     <tr>
-      <td>
+      <td data-label="Start (ms)">
         {track.sourceBytes ? (
           <label className="cue-field">
             <span className="sr-only">Cue {index + 1} start milliseconds</span>
@@ -71,7 +71,7 @@ const CueTableRow = memo(function CueTableRow({
           </label>
         ) : formatClock(adjusted.startMs)}
       </td>
-      <td>
+      <td data-label="End (ms)">
         {track.sourceBytes ? (
           <label className="cue-field">
             <span className="sr-only">Cue {index + 1} end milliseconds</span>
@@ -87,7 +87,7 @@ const CueTableRow = memo(function CueTableRow({
           </label>
         ) : formatClock(adjusted.endMs)}
       </td>
-      <td>
+      <td data-label="Text">
         {track.sourceBytes ? (
           <label className="cue-field cue-text-field">
             <span className="sr-only">Cue {index + 1} source text</span>
@@ -105,7 +105,7 @@ const CueTableRow = memo(function CueTableRow({
       </td>
       <td>
         <div className="cue-actions">
-          <button type="button" className="secondary-button" onClick={() => onSeek(adjusted.startMs)}>Seek</button>
+          <button type="button" className="secondary-button" onClick={() => onSeek(adjusted.startMs)}>Show</button>
           {track.sourceBytes ? (
             <>
               <button
@@ -160,8 +160,8 @@ export const CueTable = memo(function CueTable({
       <table className="cue-table">
         <thead>
           <tr>
-            <th>Start</th>
-            <th>End</th>
+            <th>Start (ms)</th>
+            <th>End (ms)</th>
             <th>Text</th>
             <th>Actions</th>
           </tr>

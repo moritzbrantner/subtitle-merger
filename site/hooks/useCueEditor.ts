@@ -23,10 +23,10 @@ import {
 } from "../lib/drift-view";
 import {
   clampCuePlacement,
-  defaultCuePlacement,
   type CuePlacement,
 } from "../lib/editor-interaction";
 import { sourceExtension } from "../lib/track-download";
+import type { ExportFormat } from "../lib/track-summary";
 import type { Cue, Track } from "../lib/types";
 import {
   correctSubtitleDrift,
@@ -40,6 +40,7 @@ import {
   cueDraftKey,
   draftFromCue,
   shiftedTime,
+  stackedCuePlacement,
   type CueDraft,
   type CueSelection,
   type InlineCueEdit,
@@ -54,6 +55,7 @@ type CueEditorOptions = {
   setError: Dispatch<SetStateAction<string>>;
   videoRef: RefObject<HTMLVideoElement | null>;
   positionMs: number;
+  exportFormat: ExportFormat;
   seek: (milliseconds: number) => void;
 };
 
@@ -71,6 +73,7 @@ export function useCueEditor({
   setError,
   videoRef,
   positionMs,
+  exportFormat,
   seek,
 }: CueEditorOptions) {
   const cueEditInFlightRef = useRef(false);
@@ -102,9 +105,9 @@ export function useCueEditor({
       trackIndex,
       cue,
       cueIndex: selectedCue.cueIndex,
-      placement: cuePlacements[key] ?? defaultCuePlacement(trackIndex),
+      placement: cuePlacements[key] ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text),
     };
-  }, [cuePlacements, selectedCue, tracks]);
+  }, [cuePlacements, exportFormat, positionMs, selectedCue, tracks]);
 
   useEffect(() => {
     setDriftDraft(emptyDriftCorrectionDraft());
@@ -324,7 +327,7 @@ export function useCueEditor({
     const endMs = Number(draft.endMs);
 
     cueEditInFlightRef.current = true;
-    setBusy(`Saving cue ${cueIndex + 1} through Rust/WASM…`);
+    setBusy(`Saving cue ${cueIndex + 1}…`);
     setError("");
     try {
       const edited = await editSubtitleCue(track.sourceBytes, {
@@ -359,7 +362,7 @@ export function useCueEditor({
     }
 
     cueEditInFlightRef.current = true;
-    setBusy(`Updating cue ${cueIndex + 1} timing through Rust/WASM…`);
+    setBusy(`Updating cue ${cueIndex + 1} timing…`);
     setError("");
     try {
       const edited = await editSubtitleCue(track.sourceBytes, {
@@ -399,7 +402,7 @@ export function useCueEditor({
       : positionMs;
 
     cueEditInFlightRef.current = true;
-    setBusy(`Splitting cue ${cueIndex + 1} through Rust/WASM…`);
+    setBusy(`Splitting cue ${cueIndex + 1}…`);
     setError("");
     try {
       const source = await applyCueDraftToSource(track.sourceBytes, track, cueIndex, cue);
@@ -438,7 +441,7 @@ export function useCueEditor({
     }
 
     cueEditInFlightRef.current = true;
-    setBusy(`Merging cue ${cueIndex + 1} with the next cue through Rust/WASM…`);
+    setBusy(`Merging cue ${cueIndex + 1} with the next cue…`);
     setError("");
     try {
       let source = await applyCueDraftToSource(track.sourceBytes, track, cueIndex, cue);
@@ -505,7 +508,7 @@ export function useCueEditor({
     }
 
     cueEditInFlightRef.current = true;
-    setBusy(`Applying two-anchor drift correction to ${track.title} through Rust/WASM…`);
+    setBusy(`Applying two-anchor drift correction to ${track.title}…`);
     setError("");
     try {
       const edited = await correctSubtitleDrift(track.sourceBytes, correction);
@@ -638,7 +641,7 @@ export function useCueEditor({
     }
 
     cueEditInFlightRef.current = true;
-    setBusy(`Saving cue ${edit.cueIndex + 1} through Rust/WASM…`);
+    setBusy(`Saving cue ${edit.cueIndex + 1}…`);
     setError("");
     try {
       const edited = await editSubtitleCue(track.sourceBytes, {
