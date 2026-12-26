@@ -1,3 +1,4 @@
+import { assStyle, assDialogueText, defaultStyle } from "../shared/subtitle-style";
 import type { ExportFormat } from "./track-summary";
 import type {
   ParsedSubtitle,
@@ -377,12 +378,19 @@ export async function mergeSubtitleCues(
   );
 }
 
-function encodeMergeTracks(tracks: Track[]): Uint8Array {
+function encodeMergeTracks(tracks: Track[], format: MergeFormat): Uint8Array {
   const encoder = new TextEncoder();
   const prepared = tracks.map((track) => ({
     track,
     title: encoder.encode(track.title),
-    cues: track.cues.map((cue) => ({ cue, text: encoder.encode(cue.text) })),
+    cues: track.cues.map((cue) => ({
+      cue,
+      text: encoder.encode(
+        format === "ass" && cue.text.trim()
+          ? assDialogueText(cue.text, cue.style, cue.placement?.xPercent, cue.placement?.yPercent)
+          : cue.text,
+      ),
+    })),
   }));
   let length = 4;
   for (const item of prepared) {
@@ -441,12 +449,16 @@ function mergeFormatCode(format: MergeFormat) {
   }
 }
 
-export async function mergeTracks(tracks: Track[], format: MergeFormat): Promise<MergeResult> {
+export async function mergeTracks(
+  tracks: Track[],
+  format: MergeFormat,
+  masterStyle = defaultStyle,
+): Promise<MergeResult> {
   const selected = tracks.filter((track) => track.enabled);
   if (selected.length === 0) {
     throw new Error("Enable at least one subtitle track before merging.");
   }
-  const bytes = encodeMergeTracks(selected);
+  const bytes = encodeMergeTracks(selected, format);
   const wasm = await loadWasm();
   const inputPtr = wasm.allocate(bytes.byteLength);
   if (bytes.byteLength > 0 && inputPtr === 0) {
@@ -464,8 +476,16 @@ export async function mergeTracks(tracks: Track[], format: MergeFormat): Promise
     if (!payload.content || !payload.extension || !payload.mimeType) {
       throw new Error("Rust returned an incomplete merge result.");
     }
+    // Keep the WASM writer's track names, stacking margins and shifted timings.
+    const content =
+      format === "ass"
+        ? payload.content.replace(
+            /^Style: ([^,\n]+),.*,(\d+),1$/gm,
+            (_, name: string, margin: string) => assStyle(name, masterStyle, Number(margin)),
+          )
+        : payload.content;
     return {
-      content: payload.content,
+      content,
       extension: payload.extension,
       mimeType: payload.mimeType,
     };

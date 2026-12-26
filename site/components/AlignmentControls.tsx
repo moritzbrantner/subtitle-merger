@@ -16,7 +16,7 @@ type OffsetInputProps = {
 
 /** Keeps a half-typed value such as "-" on screen instead of turning it into 0. */
 function OffsetInput({ title, value, onCommit }: OffsetInputProps) {
-  const [edit, setEdit] = useState<{ draft: string; before: number }>();
+  const [draft, setDraft] = useState<string>();
 
   return (
     <label className="shift-input">
@@ -26,22 +26,19 @@ function OffsetInput({ title, value, onCommit }: OffsetInputProps) {
         min={-maxOffsetMs}
         max={maxOffsetMs}
         aria-label={`Shift ${title} in milliseconds`}
-        value={edit?.draft ?? String(value)}
-        onFocus={() => setEdit({ draft: String(value), before: value })}
-        onChange={(event) => {
-          const draft = event.currentTarget.value;
-          setEdit((current) => ({ draft, before: current?.before ?? value }));
-          if (draft.trim() !== "" && Number.isFinite(Number(draft))) {
-            onCommit(Number(draft));
-          }
+        value={draft ?? String(value)}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={(event) => {
+          const next = event.currentTarget.valueAsNumber;
+          if (Number.isFinite(next) && next !== value) onCommit(next);
+          setDraft(undefined);
         }}
-        onBlur={() => setEdit(undefined)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.currentTarget.blur();
-          } else if (event.key === "Escape" && edit) {
-            onCommit(edit.before);
-            setEdit({ draft: String(edit.before), before: edit.before });
+          } else if (event.key === "Escape") {
+            event.currentTarget.value = String(value);
+            event.currentTarget.blur();
           }
         }}
       />

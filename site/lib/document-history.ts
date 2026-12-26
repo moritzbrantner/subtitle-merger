@@ -1,25 +1,26 @@
+import { defaultStyle, type SubtitleStyle } from "../shared/subtitle-style";
 import type { Track } from "./types";
 
 const MAX_HISTORY_ENTRIES = 20;
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
 
 // Track objects, parsed cues and source bytes are immutable. Shared buffers count once.
-export type DocumentHistory = {
-  tracks: Track[];
-  undo: Track[][];
-  redo: Track[][];
+type Snapshot = { tracks: Track[]; masterStyle: SubtitleStyle };
+export type DocumentHistory = Snapshot & {
+  undo: Snapshot[];
+  redo: Snapshot[];
 };
 
-export function createHistory(tracks: Track[] = []): DocumentHistory {
-  return { tracks, undo: [], redo: [] };
+export function createHistory(tracks: Track[] = [], masterStyle = defaultStyle): DocumentHistory {
+  return { tracks, masterStyle, undo: [], redo: [] };
 }
 
-function push(stack: Track[][], current: Track[]) {
-  const entries = [...stack, current].slice(-MAX_HISTORY_ENTRIES);
+function push(stack: Snapshot[], { tracks, masterStyle }: Snapshot) {
+  const entries = [...stack, { tracks, masterStyle }].slice(-MAX_HISTORY_ENTRIES);
   const seen = new Set<Uint8Array>();
   let bytes = 0;
   for (let i = entries.length - 1; i >= 0; i--) {
-    for (const track of entries[i]!) {
+    for (const track of entries[i]!.tracks) {
       const source = track.sourceBytes;
       if (source && !seen.has(source)) {
         seen.add(source);
@@ -31,21 +32,29 @@ function push(stack: Track[][], current: Track[]) {
   return entries;
 }
 
-export function recordTracks(history: DocumentHistory, tracks: Track[]): DocumentHistory {
-  if (tracks.length === history.tracks.length && tracks.every((track, i) => track === history.tracks[i])) {
+export function recordTracks(
+  history: DocumentHistory,
+  tracks: Track[],
+  masterStyle = history.masterStyle,
+): DocumentHistory {
+  if (
+    masterStyle === history.masterStyle &&
+    tracks.length === history.tracks.length &&
+    tracks.every((track, i) => track === history.tracks[i])
+  ) {
     return history;
   }
-  return { tracks, undo: push(history.undo, history.tracks), redo: [] };
+  return { tracks, masterStyle, undo: push(history.undo, history), redo: [] };
 }
 
 export function restoreTracks(history: DocumentHistory, direction: "undo" | "redo"): DocumentHistory {
-  const tracks = history[direction].at(-1);
-  if (!tracks) return history;
+  const snapshot = history[direction].at(-1);
+  if (!snapshot) return history;
   const opposite = direction === "undo" ? "redo" : "undo";
   return {
     ...history,
-    tracks,
+    ...snapshot,
     [direction]: history[direction].slice(0, -1),
-    [opposite]: push(history[opposite], history.tracks),
+    [opposite]: push(history[opposite], history),
   };
 }

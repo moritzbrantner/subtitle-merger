@@ -20,7 +20,7 @@ type Props = {
   seek: (milliseconds: number) => void;
   onSelectTrack: (trackId: string) => void;
   onDownloadSource: (track: Track) => void;
-  onDownloadTrack: (track: Track, format: "srt" | "vtt") => void;
+  onDownloadTrack: (track: Track, format: "srt" | "vtt" | "ass") => void;
   onDriftDraftChange: (
     anchor: "first" | "second",
     field: "sourceMs" | "referenceMs",
@@ -92,6 +92,9 @@ export function TrackDetailPanel({
             onClick={() => onDownloadTrack(track, "vtt")}
           >
             Download as WebVTT
+          </button>
+          <button type="button" onClick={() => onDownloadTrack(track, "ass")}>
+            Download as ASS
           </button>
         </div>
       </div>

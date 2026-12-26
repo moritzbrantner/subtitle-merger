@@ -97,6 +97,9 @@ export function SubtitlePanel({
       ) : (
         <CueEditor
           key={track.id}
+          locale={locale}
+          masterStyle={document.masterStyle}
+          setMasterStyle={editor.setMasterStyle}
           track={track}
           messages={messages}
           duration={document.durationMs ?? duration}

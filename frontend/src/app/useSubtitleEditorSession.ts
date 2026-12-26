@@ -11,7 +11,8 @@ import {
 } from '@moritzbrantner/timeline-editor'
 import { useCallback, useMemo, useReducer, useEffect } from 'react'
 
-import { historyShortcut, type HistoryDirection } from '../../../shared/editor-shortcuts'
+import { historyShortcut, type HistoryDirection } from '../../../site/shared/editor-shortcuts'
+import { defaultStyle, type SubtitleStyle } from '../../../site/shared/subtitle-style'
 import type { ReferenceVideoAudio } from '../reference-video-audio'
 import {
   attachReferenceAudio,
@@ -48,6 +49,7 @@ type SubtitleEditorSessionAction =
       referenceVideoDurationMs: number
       referenceAudio: ReferenceVideoAudio
     }
+  | { type: 'master-style'; style: SubtitleStyle }
   | { type: 'speaker'; change: SpeakerEdit }
   | { type: 'edit'; command: CueCommand; typingGroup?: string }
   | { type: 'restore'; direction: HistoryDirection }
@@ -159,6 +161,8 @@ export function reduceSubtitleEditorSession(
         typingGroup: undefined,
       }
     }
+    case 'master-style':
+      return recordEdit(state, { ...state.document, masterStyle: action.style }, 'Master style')
     case 'speaker':
       return recordEdit(state, editSpeaker(state.document, action.change), 'Edit speaker')
     case 'edit': {
@@ -201,6 +205,7 @@ export function reduceSubtitleEditorSession(
       }
       const document = {
         ...state.document,
+        masterStyle: state.document.masterStyle ?? session.document.masterStyle,
         durationMs: Math.max(state.document.durationMs ?? 0, session.document.durationMs ?? 0),
         tracks: [...state.document.tracks, ...session.document.tracks],
       }
@@ -270,12 +275,21 @@ export function useSubtitleEditorSession() {
     })
   }, [])
 
-  const appendAssets = useCallback((referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
-    dispatch({
-      type: 'merge-session',
-      session: buildSubtitleSession(referenceVideoDurationMs, assets),
-    })
-  }, [])
+  const appendAssets = useCallback(
+    (referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
+      dispatch({
+        type: 'merge-session',
+        session: buildSubtitleSession(
+          referenceVideoDurationMs,
+          assets,
+          undefined,
+          state.document.masterStyle ??
+            (state.document.tracks.some((track) => track.kind === 'text') ? defaultStyle : undefined),
+        ),
+      })
+    },
+    [state.document.masterStyle, state.document.tracks],
+  )
 
   const attachReferenceAudioToSession = useCallback(
     (referenceVideoDurationMs: number, referenceAudio: ReferenceVideoAudio) => {
@@ -322,6 +336,7 @@ export function useSubtitleEditorSession() {
     tracks,
     activeTrack,
     edit,
+    setMasterStyle: (style: SubtitleStyle) => dispatch({ type: 'master-style', style }),
     changeSpeaker: (change: SpeakerEdit) => dispatch({ type: 'speaker', change }),
     replaceSession,
     appendAssets,

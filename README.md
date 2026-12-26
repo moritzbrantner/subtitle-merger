@@ -19,7 +19,17 @@ This installs the pinned frontend dependencies, reuses working FFmpeg/ffprobe fr
 3. You can also **Start manually**, **Import subtitles**, or drop one or more subtitle files onto an open recording. New tracks keep your existing edits. Silent media supports manual editing and import.
 4. Drag either divider or focus it and use the arrow keys. Use the monitor selector to compare all tracks, isolate the selected track, or hide subtitles. Search the cue list and disable **Follow playhead** when inspecting another section.
 5. Edit text and timing directly. Type `mm:ss.sss` or `hh:mm:ss.sss`, press Enter to commit, or Escape to discard. Up and Down nudge by 1 ms, or 100 ms with Shift. Comma and period step backward and forward at the average video frame rate, or by 10 ms without frame-rate data. Variable-rate footage can land between actual frame boundaries. The buttons beside the cue times set its start or end at the playhead.
-6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT or WebVTT. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
+6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT, WebVTT or ASS. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
+
+### History and subtitle styles in both editors
+
+Press **Ctrl/⌘ Z** to undo and **Ctrl/⌘ Shift Z** or **Ctrl Y** to redo. The local cue list and timeline share the same history. Typing in a cue is grouped until you leave the field. The browser-only editor records saved changes, including splits, merges, track shifts and placement. Save pending source drafts before using document history. Unsaved fields use the browser’s own text undo. A new edit after undo clears redo. History lives in the current session, with up to 200 local edits or 20 browser-only edits subject to a source memory budget.
+
+Open **Subtitle style** (the T beside search in the local editor). **Master style** sets the font, size, colors, outline, emphasis and alignment for all tracks. Select a line and switch **Apply to** to its cue number to override individual properties. The remaining properties follow the master. **Use master style** clears the cue’s overrides. Both actions support undo.
+
+Choose **ASS** to keep styling. The first imported ASS style named Default, or the first style if Default is absent, provides the initial master for a new document. Export uses a 1920 × 1080 reference canvas, centisecond timestamps and the fonts available on the playback device. The preview approximates the player. The editor supports cue-level styling and static positions. Complex inline runs, karaoke, animation and arbitrary script metadata can change on export. In the browser version, **Download source** keeps the original format with saved text and timing edits. Use **Download as ASS** or a merged ASS export for the style and placement changes.
+
+The shared style controls, preview rules and ASS conversions live in site/shared. Extend the style type, defaults and ASS reader and writer together. Check both editors with the shared Playwright style flow.
 
 ### Media and models
 

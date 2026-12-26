@@ -1,18 +1,19 @@
 import {
   getTimelineTextCuesAt,
-  getTimelineTextStyleForCue,
   type TimelineTextAlignment,
   type TimelineTextCue,
-  type TimelineTextStyle,
 } from '@moritzbrantner/timeline-editor/text'
+
+import { resolveStyle, type SubtitleStyle } from '../../site/shared/subtitle-style'
 import type { SubtitleDocument } from './subtitle-session'
+import { cueOverrides } from './subtitle-style'
 
 export type ActiveSubtitlePreviewCue = {
   key: string
   trackId: string
   trackLabel: string
   cue: TimelineTextCue
-  style?: TimelineTextStyle
+  style: SubtitleStyle
   alignment: TimelineTextAlignment
 }
 
@@ -34,7 +35,7 @@ export function getActiveSubtitlePreviewCues(
 
       const offsetMs = Math.max(0, currentTimeMs - item.startMs)
       return getTimelineTextCuesAt(data, offsetMs).map((cue, index) => {
-        const style = getTimelineTextStyleForCue(data, cue)
+        const style = resolveStyle(document.masterStyle, cueOverrides(data, cue))
         const cueIdentity = cue.id ?? `${cue.startMs}-${cue.endMs}-${index}`
 
         return {
@@ -43,7 +44,7 @@ export function getActiveSubtitlePreviewCues(
           trackLabel: track.label,
           cue,
           style,
-          alignment: cue.alignment ?? style?.alignment ?? 'bottom-center',
+          alignment: style.alignment,
         }
       })
     }),

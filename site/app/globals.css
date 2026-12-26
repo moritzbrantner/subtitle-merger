@@ -370,6 +370,7 @@ button.file-target:disabled:hover {
 }
 
 .subtitle-overlay {
+  container-type: size;
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -395,7 +396,7 @@ button.file-target:disabled:hover {
   max-width: 100%;
   border: 1px solid transparent;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.82);
+  background: transparent;
   color: white;
   padding: 5px 9px;
   cursor: grab;

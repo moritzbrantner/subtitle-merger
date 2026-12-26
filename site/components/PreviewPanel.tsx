@@ -5,6 +5,7 @@ import { VideoSubtitleCue } from "./VideoSubtitleCue";
 import type { CuePlacement } from "../lib/editor-interaction";
 import { formatClock } from "../lib/subtitles";
 import { adjacentLine, type ExportFormat } from "../lib/track-summary";
+import { resolveStyle, type SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track, VideoInspection } from "../lib/types";
 import {
   cueDraftKey,
@@ -19,6 +20,7 @@ type Props = {
   videoRef: RefObject<HTMLVideoElement | null>;
   videoUrl: string;
   inspection: VideoInspection | undefined;
+  masterStyle: SubtitleStyle;
   tracks: Track[];
   positionMs: number;
   exportFormat: ExportFormat;
@@ -43,6 +45,7 @@ export function PreviewPanel({
   videoRef,
   videoUrl,
   inspection,
+  masterStyle,
   tracks,
   positionMs,
   exportFormat,
@@ -110,7 +113,19 @@ export function PreviewPanel({
                       trackTitle={track.title}
                       cueIndex={cueIndex}
                       text={cue.text}
-                      placement={cue.placement ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text)}
+                      style={resolveStyle(masterStyle, cue.style)}
+                      placement={
+                        cue.placement ??
+                        stackedCuePlacement(
+                          tracks,
+                          visibleCues,
+                          exportFormat,
+                          track.id,
+                          cue,
+                          cueIndex,
+                          cue.style?.alignment ?? masterStyle.alignment,
+                        )
+                      }
                       selected={selectionMatches(selectedCue, track.id, cueIndex)}
                       editable={Boolean(track.sourceBytes)}
                       editing={editing}

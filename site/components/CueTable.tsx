@@ -21,6 +21,7 @@ type CueCallbacks = {
     field: keyof CueDraft,
     value: string,
   ) => void;
+  onSelectCue: (trackId: string, index: number) => void;
   onSeek: (milliseconds: number) => void;
   onCaptureAnchor: (track: Track, cue: Cue, anchor: "first" | "second") => void;
   onSave: CueAction;
@@ -43,6 +44,7 @@ const CueTableRow = memo(function CueTableRow({
   cueTextRefs,
   busy,
   onDraftChange,
+  onSelectCue,
   onSeek,
   onCaptureAnchor,
   onSave,
@@ -54,7 +56,7 @@ const CueTableRow = memo(function CueTableRow({
   const draft = cueDraft ?? draftFromCue(cue);
   const hasDraft = Boolean(cueDraft);
   return (
-    <tr>
+    <tr onFocusCapture={() => onSelectCue(track.id, index)}>
       <td data-label="Start (ms)">
         {track.sourceBytes ? (
           <label className="cue-field">
@@ -126,8 +128,16 @@ const CueTableRow = memo(function CueTableRow({
               >
                 Anchor 2
               </button>
-              <button type="button" disabled={busy} onClick={() => onSave(track, index, cue)}>Save</button>
-              <button type="button" disabled={busy} onClick={() => onSplit(track, index, cue)}>Split at playhead</button>
+              <button
+                type="button"
+                disabled={busy || !hasDraft}
+                onClick={() => onSave(track, index, cue)}
+              >
+                Save
+              </button>
+              <button type="button" disabled={busy} onClick={() => onSplit(track, index, cue)}>
+                Split at playhead
+              </button>
               <button
                 type="button"
                 className="secondary-button"

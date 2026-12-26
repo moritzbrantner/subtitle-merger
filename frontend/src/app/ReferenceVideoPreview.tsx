@@ -1,12 +1,9 @@
 import type { TimelineWorkbenchTransportState } from '@moritzbrantner/timeline-editor'
-import type {
-  TimelineTextAlignment,
-  TimelineTextCue,
-  TimelineTextStyle,
-} from '@moritzbrantner/timeline-editor/text'
+import type { TimelineTextAlignment } from '@moritzbrantner/timeline-editor/text'
 import { AudioLines, Film, Pause, Play, StepBack, StepForward } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { previewStyle } from '../../../site/shared/subtitle-style'
 import type { AppMessages } from '../localization'
 import { getActiveSubtitlePreviewCues, type ActiveSubtitlePreviewCue } from '../subtitle-preview'
 import type { SubtitleDocument } from '../subtitle-session'
@@ -52,44 +49,13 @@ function getAlignmentPosition(alignment: TimelineTextAlignment): { x: number; y:
   return { x, y }
 }
 
-function getCueTextStyle(cue: TimelineTextCue, style?: TimelineTextStyle): CSSProperties {
-  const outlineColor = cue.outlineColor ?? style?.outlineColor
-  const shadowColor = cue.shadowColor ?? style?.shadowColor
-  const shadows: string[] = []
-
-  if (outlineColor) {
-    shadows.push(
-      `-1px -1px 0 ${outlineColor}`,
-      `1px -1px 0 ${outlineColor}`,
-      `-1px 1px 0 ${outlineColor}`,
-      `1px 1px 0 ${outlineColor}`,
-    )
-  }
-  if (shadowColor) {
-    shadows.push(`2px 2px 2px ${shadowColor}`)
-  }
-
-  const fontSize = cue.fontSize ?? style?.fontSize
-
-  return {
-    backgroundColor: cue.backgroundColor ?? style?.backgroundColor,
-    color: cue.color ?? style?.color,
-    fontFamily: cue.fontFamily ?? style?.fontFamily,
-    fontSize: fontSize ? `${fontSize}px` : undefined,
-    fontStyle: (cue.italic ?? style?.italic) ? 'italic' : undefined,
-    fontWeight: (cue.bold ?? style?.bold) ? 700 : undefined,
-    textDecoration: (cue.underline ?? style?.underline) ? 'underline' : undefined,
-    textShadow: shadows.length > 0 ? shadows.join(', ') : undefined,
-  }
-}
-
 function SubtitlePreviewCue({ activeCue }: { activeCue: ActiveSubtitlePreviewCue }) {
   return (
     <div
       className="subtitle-preview-cue"
       data-testid="subtitle-preview-cue"
       data-track-id={activeCue.trackId}
-      style={getCueTextStyle(activeCue.cue, activeCue.style)}
+      style={{ ...previewStyle(activeCue.style), backgroundColor: activeCue.cue.backgroundColor }}
     >
       {activeCue.cue.actor && <strong>{activeCue.cue.actor}: </strong>}
       {activeCue.cue.overrideText ?? activeCue.cue.text}

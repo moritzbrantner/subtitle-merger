@@ -31,5 +31,17 @@ test("history keeps only the newest twenty accepted states", () => {
   let history = createHistory();
   for (let i = 0; i < 25; i++) history = recordTracks(history, [file(String(i))]);
   expect(history.undo).toHaveLength(20);
-  expect(history.undo[0][0].id).toBe("4");
+  expect(history.undo[0].tracks[0].id).toBe("4");
+});
+
+test("master edits and cue edits use the same history without duplicating source bytes", () => {
+  const track = file("A");
+  const first = createHistory([track]);
+  const second = recordTracks(first, first.tracks, { ...first.masterStyle, fontSize: 68 });
+  const third = recordTracks(second, [{ ...track, cues: [{ text: "A", style: { bold: true } }] }]);
+  const undo = restoreTracks(third, "undo");
+  expect(undo.masterStyle.fontSize).toBe(68);
+  expect(undo.tracks[0]).toBe(track);
+  expect(restoreTracks(undo, "undo").masterStyle).toBe(first.masterStyle);
+  expect(restoreTracks(undo, "redo").tracks[0].cues[0].style).toEqual({ bold: true });
 });

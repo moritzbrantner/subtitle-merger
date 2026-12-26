@@ -1,3 +1,6 @@
+@import '../../site/shared/style-fields.css';
+
+.editor-sidebar .subtitle-styles {max-height:36%; overflow:auto; flex:none}
 .editor-shell {
   display: grid;
   height: 100dvh;
@@ -954,6 +957,7 @@
   }
 }
 .subtitle-preview-overlay {
+  container-type:size;
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -1040,14 +1044,14 @@
   max-width: 100%;
   padding: 0.28em 0.58em;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.72);
+
   color: #fff;
   font-size: clamp(0.9rem, 1.45vw, 1.35rem);
   line-height: 1.25;
   overflow-wrap: anywhere;
   text-align: center;
   white-space: pre-line;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+
 }
 
 .subtitle-preview-top-left .subtitle-preview-cue,

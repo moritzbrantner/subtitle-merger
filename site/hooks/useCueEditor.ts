@@ -20,6 +20,7 @@ import {
   type CuePlacement,
 } from "../lib/editor-interaction";
 import type { ExportFormat } from "../lib/track-summary";
+import type { SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track } from "../lib/types";
 import {
   correctSubtitleDrift,
@@ -33,12 +34,14 @@ import {
   draftFromCue,
   shiftedTime,
   stackedCuePlacement,
+  visibleCuesAt,
   type CueDraft,
   type CueSelection,
   type InlineCueEdit,
 } from "../lib/workbench";
 
 type CueEditorOptions = {
+  masterStyle: SubtitleStyle;
   tracks: Track[];
   setTracks: Dispatch<SetStateAction<Track[]>>;
   selectedTrack: Track | undefined;
@@ -57,6 +60,7 @@ type CueEditorOptions = {
  * replace a track's source.
  */
 export function useCueEditor({
+  masterStyle,
   tracks,
   setTracks,
   selectedTrack,
@@ -93,9 +97,19 @@ export function useCueEditor({
       trackIndex,
       cue,
       cueIndex: selectedCue.cueIndex,
-      placement: cue.placement ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text),
+      placement:
+        cue.placement ??
+        stackedCuePlacement(
+          tracks,
+          visibleCuesAt(tracks, positionMs, undefined),
+          exportFormat,
+          track.id,
+          cue,
+          selectedCue.cueIndex,
+          cue.style?.alignment ?? masterStyle.alignment,
+        ),
     };
-  }, [exportFormat, positionMs, selectedCue, tracks]);
+  }, [exportFormat, positionMs, selectedCue, tracks, masterStyle]);
 
   useEffect(() => {
     setDriftDraft(emptyDriftCorrectionDraft());
@@ -133,13 +147,18 @@ export function useCueEditor({
     value: string,
   ) {
     const key = cueDraftKey(track.id, cueIndex);
-    setCueDrafts((current) => ({
-      ...current,
-      [key]: {
-        ...(current[key] ?? draftFromCue(cue)),
-        [field]: value,
-      },
-    }));
+    setCueDrafts((current) => {
+      const initial = draftFromCue(cue);
+      const draft = { ...(current[key] ?? initial), [field]: value };
+      const next = { ...current, [key]: draft };
+      if (
+        draft.startMs === initial.startMs &&
+        draft.endMs === initial.endMs &&
+        draft.rawText === initial.rawText
+      )
+        delete next[key];
+      return next;
+    });
   }
 
   function setDriftDraftValue(
@@ -161,7 +180,11 @@ export function useCueEditor({
     const delta = edited.cues.length - track.cues.length;
     const cues = edited.cues.map((cue, i) => {
       const original = track.cues[i <= at ? i : i - delta];
-      return original?.placement ? { ...cue, placement: original.placement } : cue;
+      return {
+        ...cue,
+        ...(original?.placement && { placement: original.placement }),
+        ...(original?.style && { style: original.style }),
+      };
     });
     const sourceBytes = new TextEncoder().encode(edited.content);
     setTracks((current) =>
@@ -261,7 +284,8 @@ export function useCueEditor({
       return;
     }
     const key = cueDraftKey(track.id, cueIndex);
-    const draft = cueDrafts[key] ?? draftFromCue(cue);
+    const draft = cueDrafts[key];
+    if (!draft) return;
     if (draft.startMs.trim() === "" || draft.endMs.trim() === "") {
       setError("Cue start and end times are required.");
       return;

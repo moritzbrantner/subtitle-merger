@@ -1,3 +1,4 @@
+import { previewStyle, resolveStyle, type SubtitleStyle } from "../shared/subtitle-style";
 import { formatShortClock, mergedFileName } from "../lib/track-summary";
 import type { Track } from "../lib/types";
 import type { MergeFormat } from "../lib/wasm";
@@ -24,6 +25,7 @@ const formats: { id: MergeFormat; name: string; use: string }[] = [
 const formattingCode = /<\/?[a-z][^>]*>/gi;
 
 type Props = {
+  masterStyle: SubtitleStyle;
   tracks: Track[];
   positionMs: number;
   format: MergeFormat;
@@ -36,6 +38,7 @@ type Props = {
 };
 
 export function MergePanel({
+  masterStyle,
   tracks,
   positionMs,
   format,
@@ -92,7 +95,14 @@ export function MergePanel({
               <div className="result-frame">
                 {shownLines.length > 0 ? (
                   shownLines.map(({ track, cue, cueIndex }) => (
-                    <p key={`${track.id}-${cueIndex}`}>
+                    <p
+                      style={
+                        format === "ass"
+                          ? previewStyle(resolveStyle(masterStyle, cue.style))
+                          : undefined
+                      }
+                      key={`${track.id}-${cueIndex}`}
+                    >
                       {format === "ass" ? cue.text : cue.text.replace(formattingCode, "")}
                     </p>
                   ))
@@ -148,7 +158,9 @@ export function MergePanel({
               Some lines contain formatting codes such as &lt;i&gt;. An ASS file shows them as text. Choose SRT to avoid that.
             </p>
           ) : null}
-          <p className="merge-note">Fonts, colours and positions set in the original files are not carried over.</p>
+          <p className="merge-note">
+            Choose ASS to keep your subtitle styles and positions. SRT and WebVTT export plain lines.
+          </p>
         </>
       )}
     </section>
