@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { DriftCorrectionPanel } from "./DriftCorrectionPanel";
 import { SubtitleQualityPanel } from "./SubtitleQualityPanel";
-import type { DocumentHistory } from "../lib/document-history";
 import type { DriftCorrectionDraft } from "../lib/drift-view";
 import type { SubtitleQualityReport, Track } from "../lib/types";
 import { shiftedTime, trackOriginLabel } from "../lib/workbench";
@@ -10,7 +9,6 @@ import { shiftedTime, trackOriginLabel } from "../lib/workbench";
 type Props = {
   track: Track;
   tracks: Track[];
-  history: DocumentHistory | undefined;
   hasCueDrafts: boolean;
   busy: string;
   driftDraft: DriftCorrectionDraft;
@@ -21,9 +19,8 @@ type Props = {
   };
   seek: (milliseconds: number) => void;
   onSelectTrack: (trackId: string) => void;
-  onRestoreDocument: (track: Track, direction: "undo" | "redo") => void;
   onDownloadSource: (track: Track) => void;
-  onDownloadTrack: (track: Track, format: "srt" | "vtt") => void;
+  onDownloadTrack: (track: Track, format: "srt" | "vtt" | "ass") => void;
   onDriftDraftChange: (
     anchor: "first" | "second",
     field: "sourceMs" | "referenceMs",
@@ -37,14 +34,12 @@ type Props = {
 export function TrackDetailPanel({
   track,
   tracks,
-  history,
   hasCueDrafts,
   busy,
   driftDraft,
   quality,
   seek,
   onSelectTrack,
-  onRestoreDocument,
   onDownloadSource,
   onDownloadTrack,
   onDriftDraftChange,
@@ -77,24 +72,6 @@ export function TrackDetailPanel({
             <>
               <button
                 type="button"
-                className="secondary-button"
-                disabled={Boolean(busy) || hasCueDrafts || !history?.undo.length}
-                title={hasCueDrafts ? "Save your edited lines first." : undefined}
-                onClick={() => onRestoreDocument(track, "undo")}
-              >
-                Undo edit
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={Boolean(busy) || hasCueDrafts || !history?.redo.length}
-                title={hasCueDrafts ? "Save your edited lines first." : undefined}
-                onClick={() => onRestoreDocument(track, "redo")}
-              >
-                Redo edit
-              </button>
-              <button
-                type="button"
                 title="This file with your saved edits, in its own format and without the shift from step 2."
                 onClick={() => onDownloadSource(track)}
               >
@@ -115,6 +92,9 @@ export function TrackDetailPanel({
             onClick={() => onDownloadTrack(track, "vtt")}
           >
             Download as WebVTT
+          </button>
+          <button type="button" onClick={() => onDownloadTrack(track, "ass")}>
+            Download as ASS
           </button>
         </div>
       </div>

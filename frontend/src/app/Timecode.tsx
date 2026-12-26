@@ -37,6 +37,7 @@ export function Timecode({ label, value, min, max, error, onCommit }: Props) {
         title={label}
         className="time-field"
         aria-invalid={invalid}
+        data-live-edit={draft === undefined ? '' : undefined}
         value={draft ?? display}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { buildSubtitleSession, type SubtitleAsset } from '../subtitle-session'
 import {
   createSubtitleEditorSessionInitialState,
@@ -27,7 +28,11 @@ describe('subtitle editor session controller', () => {
       ...initial,
       viewport: { pixelsPerSecond: 240 },
       clipboard: {} as typeof initial.clipboard,
-      transportState: { status: 'playing', playbackRate: 2, loop: true } as typeof initial.transportState,
+      transportState: {
+        status: 'playing',
+        playbackRate: 2,
+        loop: true,
+      } as typeof initial.transportState,
     }
     const previousHistory = edited.history
     const session = buildSubtitleSession(90_000, [subtitleAsset('en', 12_000)])
@@ -43,13 +48,17 @@ describe('subtitle editor session controller', () => {
     expect(next.transportState).toEqual({ status: 'paused', playbackRate: 1, loop: false })
   })
 
-  it('merges generated tracks without resetting viewport, history, clipboard, or transport', () => {
+  it('makes the first track undoable even before reference audio arrives', () => {
     const initial = createSubtitleEditorSessionInitialState()
     const active = {
       ...initial,
       viewport: { pixelsPerSecond: 160 },
       clipboard: {} as typeof initial.clipboard,
-      transportState: { status: 'playing', playbackRate: 1, loop: false } as typeof initial.transportState,
+      transportState: {
+        status: 'playing',
+        playbackRate: 1,
+        loop: false,
+      } as typeof initial.transportState,
     }
     const session = buildSubtitleSession(90_000, [
       subtitleAsset('en', 12_000),
@@ -63,7 +72,10 @@ describe('subtitle editor session controller', () => {
     expect(next.assets).toBe(session.assets)
     expect(next.viewport).toBe(active.viewport)
     expect(next.clipboard).toBe(active.clipboard)
-    expect(next.history).toBe(active.history)
+    const undone = reduceSubtitleEditorSession(next, { type: 'restore', direction: 'undo' })
+    expect(undone.document).toEqual(initial.document)
+    const redone = reduceSubtitleEditorSession(undone, { type: 'restore', direction: 'redo' })
+    expect(redone.document).toEqual(session.document)
     expect(next.transportState).toBe(active.transportState)
   })
 
@@ -107,7 +119,7 @@ it('appends a generated translation to the live edit without moving the playhead
     { ...createSubtitleEditorSessionInitialState(), ...active },
     { type: 'merge-session', session: buildSubtitleSession(9000, [subtitleAsset('de', 4300)]) },
   )
-  expect(next.document.tracks.map(track => track.label)).toEqual(['EDITED', 'DE'])
+  expect(next.document.tracks.map((track) => track.label)).toEqual(['EDITED', 'DE'])
   expect(next.document.currentTimeMs).toBe(3210)
   expect(next.assets).toHaveLength(2)
 })

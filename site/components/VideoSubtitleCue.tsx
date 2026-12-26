@@ -12,7 +12,10 @@ import {
   type CuePlacement,
 } from "../lib/editor-interaction";
 
+import { previewStyle, type SubtitleStyle } from "../shared/subtitle-style";
+
 type Props = {
+  style: SubtitleStyle;
   trackId: string;
   trackTitle: string;
   cueIndex: number;
@@ -41,6 +44,7 @@ type DragGesture = {
 };
 
 export function VideoSubtitleCue({
+  style,
   trackId,
   trackTitle,
   cueIndex,
@@ -170,6 +174,11 @@ export function VideoSubtitleCue({
       ref={shellRef}
       className={`video-subtitle-cue-shell${selected ? " is-selected" : ""}${editing ? " is-editing" : ""}`}
       style={{
+        transform: style.alignment.endsWith("left")
+          ? "translate(0,-50%)"
+          : style.alignment.endsWith("right")
+            ? "translate(-100%,-50%)"
+            : undefined,
         left: `${displayedPlacement.xPercent}%`,
         top: `${displayedPlacement.yPercent}%`,
       }}
@@ -206,6 +215,14 @@ export function VideoSubtitleCue({
       ) : (
         <button
           className="video-subtitle-cue"
+          style={{
+            ...previewStyle(style),
+            textAlign: style.alignment.endsWith("left")
+              ? "left"
+              : style.alignment.endsWith("right")
+                ? "right"
+                : "center",
+          }}
           type="button"
           disabled={busy}
           aria-pressed={selected}

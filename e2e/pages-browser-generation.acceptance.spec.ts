@@ -1,11 +1,18 @@
-import { expect, test } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
+import { expect, test } from '@playwright/test'
+
+import { exerciseStyles } from './style-controls'
+
 const webmFixturePath = fileURLToPath(new URL('./fixtures/acceptance-video.webm', import.meta.url))
 const mp4FixturePath = fileURLToPath(new URL('./fixtures/acceptance-video.mp4', import.meta.url))
-const englishSubtitleFixturePath = fileURLToPath(new URL('./fixtures/pages-editor.en.srt', import.meta.url))
-const germanSubtitleFixturePath = fileURLToPath(new URL('./fixtures/pages-editor.de.srt', import.meta.url))
+const englishSubtitleFixturePath = fileURLToPath(
+  new URL('./fixtures/pages-editor.en.srt', import.meta.url),
+)
+const germanSubtitleFixturePath = fileURLToPath(
+  new URL('./fixtures/pages-editor.de.srt', import.meta.url),
+)
 
 const browserRuntimeModule = `
 const models = [
@@ -167,14 +174,20 @@ async function prepareBrowserRuntime(page: import('@playwright/test').Page) {
 async function chooseVideo(page: import('@playwright/test').Page, fixturePath: string) {
   const input = page.getByLabel('Reference video', { exact: true })
   await input.setInputFiles(webmFixturePath)
-  await expect.poll(() => input.evaluate((element) => {
-    const fileInput = element as HTMLInputElement
-    return fileInput.files?.length ?? 0
-  })).toBe(1)
+  await expect
+    .poll(() =>
+      input.evaluate((element) => {
+        const fileInput = element as HTMLInputElement
+        return fileInput.files?.length ?? 0
+      }),
+    )
+    .toBe(1)
   return input
 }
 
-test('keeps the selected Reference Video attached and exposes reviewed Whisper models', async ({ page }) => {
+test('keeps the selected Reference Video attached and exposes reviewed Whisper models', async ({
+  page,
+}) => {
   await prepareBrowserRuntime(page)
   await page.goto('/')
 
@@ -227,7 +240,9 @@ test('range-demuxes MP4 AAC through WASM and WebCodecs before transcription', as
   await expect(page.getByText('Range decoded with Whisper Small').last()).toBeVisible()
 })
 
-test('browser generation does not depend on the upstream whole-Blob transcription entrypoint', async ({ page }) => {
+test('browser generation does not depend on the upstream whole-Blob transcription entrypoint', async ({
+  page,
+}) => {
   await prepareBrowserRuntime(page)
   await page.goto('/')
 
@@ -240,16 +255,16 @@ test('browser generation does not depend on the upstream whole-Blob transcriptio
   await expect(page.getByText(/Whole-file Blob transcription must not be used/)).toHaveCount(0)
 })
 
-
-test('edits subtitles directly in the video and scrubs the attached translation timeline', async ({ page }) => {
+test('edits subtitles directly in the video and scrubs the attached translation timeline', async ({
+  page,
+}) => {
   await prepareBrowserRuntime(page)
   await page.goto('/')
 
   await page.getByLabel('Reference video', { exact: true }).setInputFiles(webmFixturePath)
-  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles([
-    englishSubtitleFixturePath,
-    germanSubtitleFixturePath,
-  ])
+  await page
+    .getByLabel('Subtitle files', { exact: true })
+    .setInputFiles([englishSubtitleFixturePath, germanSubtitleFixturePath])
 
   const editorStack = page.locator('.video-editor-stack')
   const timeline = editorStack.getByTestId('subtitle-timeline')
@@ -277,10 +292,7 @@ test('edits subtitles directly in the video and scrubs the attached translation 
   const beforeY = Number(await cue.getAttribute('data-position-y'))
   const cueBounds = await cueButton.boundingBox()
   expect(cueBounds).not.toBeNull()
-  await page.mouse.move(
-    cueBounds!.x + cueBounds!.width / 2,
-    cueBounds!.y + cueBounds!.height / 2,
-  )
+  await page.mouse.move(cueBounds!.x + cueBounds!.width / 2, cueBounds!.y + cueBounds!.height / 2)
   await page.mouse.down()
   await page.mouse.move(
     cueBounds!.x + cueBounds!.width / 2 + 80,
@@ -304,22 +316,28 @@ test('edits subtitles directly in the video and scrubs the attached translation 
     scrubberBounds!.x + scrubberBounds!.width * 0.95,
     scrubberBounds!.y + scrubberBounds!.height / 2,
   )
-  await expect.poll(async () => Number(await scrubber.getAttribute('aria-valuenow'))).toBeGreaterThan(1_800)
+  await expect
+    .poll(async () => Number(await scrubber.getAttribute('aria-valuenow')))
+    .toBeGreaterThan(1_800)
   await expect(textEditor).toBeVisible()
 
   await page.mouse.click(
     scrubberBounds!.x + scrubberBounds!.width * 0.55,
     scrubberBounds!.y + scrubberBounds!.height / 2,
   )
-  await expect.poll(async () => Number(await scrubber.getAttribute('aria-valuenow'))).toBeGreaterThan(800)
+  await expect
+    .poll(async () => Number(await scrubber.getAttribute('aria-valuenow')))
+    .toBeGreaterThan(800)
   await expect(textEditor).toBeVisible()
 
   await textEditor.fill('Edited directly on video')
   await textEditor.press('Control+Enter')
   await expect(cue).toContainText('Edited directly on video')
-  await expect.poll(async () =>
-    page.locator('video').evaluate((video) => (video as HTMLVideoElement).currentTime),
-  ).toBeGreaterThan(0.8)
+  await expect
+    .poll(async () =>
+      page.locator('video').evaluate((video) => (video as HTMLVideoElement).currentTime),
+    )
+    .toBeGreaterThan(0.8)
 
   if (process.env['CAPTURE_UI_SCREENSHOT'] === '1') {
     await mkdir('.artifacts', { recursive: true })
@@ -337,9 +355,7 @@ test('exports the edited subtitle track in its source format', async ({ page }) 
   await page.getByLabel('Reference video', { exact: true }).setInputFiles(webmFixturePath)
   await page.getByLabel('Subtitle files', { exact: true }).setInputFiles(englishSubtitleFixturePath)
 
-  const cue = page
-    .getByTestId('video-subtitle-cue')
-    .filter({ hasText: 'Editable source subtitle' })
+  const cue = page.getByTestId('video-subtitle-cue').filter({ hasText: 'Editable source subtitle' })
   await expect(cue).toBeVisible()
   const cueTrackId = await cue.getAttribute('data-track-id')
   const cueIndex = await cue.getAttribute('data-cue-index')
@@ -372,10 +388,9 @@ test('merges two subtitle files without a video and downloads the shown order', 
   await prepareBrowserRuntime(page)
   await page.goto('/')
 
-  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles([
-    englishSubtitleFixturePath,
-    germanSubtitleFixturePath,
-  ])
+  await page
+    .getByLabel('Subtitle files', { exact: true })
+    .setInputFiles([englishSubtitleFixturePath, germanSubtitleFixturePath])
   const mergeStep = page.getByRole('region', { name: 'Choose the layout and download' })
   await expect(mergeStep.getByText('Top to bottom: pages-editor.en, pages-editor.de')).toBeVisible()
   await mergeStep.getByRole('button', { name: 'Swap top and bottom' }).click()
@@ -401,4 +416,106 @@ test('explains a file without subtitles instead of adding an empty track', async
   })
   await expect(page.getByText(/notes\.srt was not added/)).toBeVisible()
   await expect(page.getByRole('list', { name: 'Added subtitles' })).toHaveCount(0)
+})
+
+test('undo and redo restore accepted text, preview placement and track order without dropping drafts', async ({
+  page,
+}) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+  await page
+    .getByLabel('Subtitle files', { exact: true })
+    .setInputFiles([englishSubtitleFixturePath, germanSubtitleFixturePath])
+  const text = page.getByLabel('Cue 1 source text')
+  const undo = page.getByRole('button', { name: 'Undo edit' })
+  const redo = page.getByRole('button', { name: 'Redo edit' })
+  await expect(text).toHaveValue('Editable source subtitle')
+  await text.fill('Committed line')
+  await expect(undo).toBeDisabled()
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+  await expect(undo).toBeEnabled()
+  const cue = page.getByTestId('video-subtitle-cue').filter({ hasText: 'Committed line' })
+  await expect(cue).toBeVisible()
+  const left = await cue.getAttribute('data-position-x')
+  await cue.getByRole('button').press('ArrowRight')
+  await expect(cue).not.toHaveAttribute('data-position-x', left!)
+  await page.keyboard.press('Control+z')
+  await expect(cue).toHaveAttribute('data-position-x', left!)
+  await undo.click()
+  await expect(text).toHaveValue('Editable source subtitle')
+  await redo.click()
+  await expect(text).toHaveValue('Committed line')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(cue).not.toHaveAttribute('data-position-x', left!)
+  await page.keyboard.press('Meta+z')
+  await page.getByRole('button', { name: 'Swap top and bottom' }).click()
+  await expect(redo).toBeDisabled()
+  await expect(page.getByText('Top to bottom: pages-editor.de, pages-editor.en')).toBeVisible()
+  await undo.click()
+  await expect(page.getByText('Top to bottom: pages-editor.en, pages-editor.de')).toBeVisible()
+  await page.keyboard.press('Control+y')
+  await expect(page.getByText('Top to bottom: pages-editor.de, pages-editor.en')).toBeVisible()
+})
+
+test('browser master style and cue overrides survive undo and styled ASS download', async ({
+  page,
+}) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+  await page
+    .getByLabel('Subtitle files', { exact: true })
+    .setInputFiles([englishSubtitleFixturePath, germanSubtitleFixturePath])
+  const cue = (text: string) =>
+    page.getByTestId('video-subtitle-cue').filter({ hasText: text }).getByRole('button')
+  await exerciseStyles(page, cue('Editable source subtitle'), cue('Direkt bearbeitbarer Untertitel'))
+  await page.getByRole('radio', { name: /ASS / }).check()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download merged file' }).click()
+  const ass = await readFile(await (await download).path(), 'utf8')
+  expect(ass.match(/^Style: [^,]+,Georgia,72,/gm)).toHaveLength(2)
+  expect(ass).toContain(',,{\\b0}Editable source subtitle')
+  expect(ass).toContain(',,Direkt bearbeitbarer Untertitel')
+  await page.reload()
+  await page
+    .getByLabel('Subtitle files', { exact: true })
+    .setInputFiles({ name: 'styled.ass', mimeType: 'text/x-ssa', buffer: Buffer.from(ass) })
+  await expect(cue('Editable source subtitle')).toHaveCSS('font-weight', '400')
+  await expect(cue('Direkt bearbeitbarer Untertitel')).toHaveCSS('font-weight', '700')
+  await page.getByRole('button', { name: 'Subtitle style' }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('72')
+})
+
+test('browser history groups offset typing and restores split and merged cues', async ({ page }) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles(englishSubtitleFixturePath)
+  const offset = page.getByLabel('Shift pages-editor.en in milliseconds')
+  await offset.focus()
+  await offset.selectText()
+  await offset.pressSequentially('350')
+  await offset.press('Enter')
+  await expect(offset).toHaveValue('350')
+  await page.keyboard.press('Control+z')
+  await expect(offset).toHaveValue('0')
+  await page.keyboard.press('Control+y')
+  await expect(offset).toHaveValue('350')
+  await page.keyboard.press('Control+z')
+  const scrubber = page.getByTestId('timeline-scrubber')
+  await scrubber.click()
+  const text = page.getByLabel('Cue 1 source text')
+  await text.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(8, 8))
+  await page.getByRole('button', { name: 'Split at playhead' }).click()
+  const second = page.getByLabel('Cue 2 source text')
+  await expect(second).toHaveValue(/source subtitle/)
+  await page.keyboard.press('Control+z')
+  await expect(second).toHaveCount(0)
+  await expect(text).toHaveValue('Editable source subtitle')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(second).toHaveValue(/source subtitle/)
+  await page.getByRole('button', { name: 'Merge next' }).first().click()
+  await expect(second).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect(second).toHaveValue(/source subtitle/)
+  await page.keyboard.press('Control+y')
+  await expect(second).toHaveCount(0)
 })

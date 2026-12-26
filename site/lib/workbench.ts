@@ -4,6 +4,7 @@ import type {
 } from "./browser-transcription";
 import { defaultCuePlacement } from "./editor-interaction";
 import { linesBelow, type ExportFormat } from "./track-summary";
+import type { SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track } from "./types";
 
 /** Whole-track shifts are limited to a day either way. */
@@ -145,11 +146,13 @@ export function visibleCuesAt(
     if (sourcePosition < 0) {
       return [];
     }
-    const cueIndex = track.cues.findIndex(
-      (cue) => cue.startMs <= sourcePosition && sourcePosition < cue.endMs,
-    );
-    const cue = track.cues[cueIndex];
-    return cue ? [{ track, trackIndex, cue, cueIndex }] : [];
+    const matches: VisibleCue[] = [];
+    track.cues.forEach((cue, cueIndex) => {
+      if (cue.startMs <= sourcePosition && sourcePosition < cue.endMs) {
+        matches.push({ track, trackIndex, cue, cueIndex });
+      }
+    });
+    return matches;
   });
   if (
     !inlineCueEdit
@@ -172,17 +175,31 @@ export function visibleCuesAt(
 /** Where a cue appears in the preview until it is moved by hand, in the order the export uses. */
 export function stackedCuePlacement(
   tracks: Track[],
-  positionMs: number,
+  visible: VisibleCue[],
   format: ExportFormat,
   trackId: string,
-  text: string,
+  cue: Cue,
+  cueIndex: number,
+  alignment: SubtitleStyle["alignment"] = "bottom-center",
 ) {
   const height = linesBelow(tracks, trackId, format);
-  const visible = visibleCuesAt(tracks, positionMs, undefined);
   const below = tracks
     .filter((track) => track.enabled && linesBelow(tracks, track.id, format) < height)
-    .map((track) =>
-      visible.find((item) => item.track.id === track.id)?.cue.text.split("\n").length ?? 1,
-    );
-  return defaultCuePlacement([...below, text.split("\n").length]);
+    .flatMap((track) => {
+      const active = visible.filter((item) => item.track.id === track.id);
+      return active.length ? active.map((item) => item.cue.text.split("\n").length) : [1];
+    });
+  for (const item of visible) {
+    if (item.track.id === trackId && item.cueIndex < cueIndex)
+      below.push(item.cue.text.split("\n").length);
+  }
+  const stacked = defaultCuePlacement([...below, cue.text.split("\n").length]);
+  return {
+    xPercent: alignment.endsWith("left") ? 4 : alignment.endsWith("right") ? 96 : 50,
+    yPercent: alignment.startsWith("top")
+      ? 100 - stacked.yPercent
+      : alignment.startsWith("middle")
+        ? Math.max(4, stacked.yPercent - 32)
+        : stacked.yPercent,
+  };
 }

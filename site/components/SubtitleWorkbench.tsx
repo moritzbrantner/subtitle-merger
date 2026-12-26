@@ -1,13 +1,25 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
+  type SetStateAction,
 } from "react";
 
+import { StyleFields, styleLabels } from "../shared/StyleFields";
+import {
+  defaultStyle,
+  resolveStyle,
+  type SubtitleStyle,
+  type Overrides,
+} from "../shared/subtitle-style";
+import { readAssPresentation } from "../shared/ass-presentation";
+import { historyShortcut, type HistoryDirection } from "../shared/editor-shortcuts";
+import { createHistory, recordTracks, restoreTracks } from "../lib/document-history";
 import { CueTable } from "./CueTable";
 import { ImportPanel } from "./ImportPanel";
 import { MergePanel } from "./MergePanel";
@@ -83,7 +95,13 @@ export function SubtitleWorkbench() {
   const [videoFile, setVideoFile] = useState<File>();
   const [videoUrl, setVideoUrl] = useState("");
   const [inspection, setInspection] = useState<VideoInspection>();
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [history, setHistory] = useState(() => createHistory());
+  const { tracks, masterStyle } = history;
+  const [showStyle, setShowStyle] = useState(false);
+  const [individual, setIndividual] = useState(false);
+  const setTracks = useCallback((update: SetStateAction<Track[]>) => {
+    setHistory(current => recordTracks(current, typeof update === "function" ? update(current.tracks) : update));
+  }, []);
   const [selectedTrackId, setSelectedTrackId] = useState("");
   const [positionMs, setPositionMs] = useState(0);
   const [videoDurationMs, setVideoDurationMs] = useState(0);
@@ -95,12 +113,18 @@ export function SubtitleWorkbench() {
   const [generatingSubtitles, setGeneratingSubtitles] = useState(false);
   const [modelDownload, setModelDownload] = useState<DownloadProgress>();
   const [exportFormat, setExportFormat] = useState<MergeFormat>("srt");
-  const [lastDownload, setLastDownload] =
-    useState<{ name: string; tracks: Track[]; format: MergeFormat }>();
+  const [lastDownload, setLastDownload] = useState<{
+    name: string;
+    tracks: Track[];
+    format: MergeFormat;
+    masterStyle: SubtitleStyle;
+  }>();
 
   // The confirmation describes one download; any later change makes it stale.
   const downloadedName =
-    lastDownload?.tracks === tracks && lastDownload.format === exportFormat
+    lastDownload?.tracks === tracks &&
+    lastDownload.masterStyle === masterStyle &&
+    lastDownload.format === exportFormat
       ? lastDownload.name
       : "";
 
@@ -199,6 +223,7 @@ export function SubtitleWorkbench() {
 
   const quality = useSubtitleQuality(selectedTrack);
   const editor = useCueEditor({
+    masterStyle,
     tracks,
     setTracks,
     selectedTrack,
@@ -217,10 +242,65 @@ export function SubtitleWorkbench() {
     clearTrackBrowserState,
   } = editor;
 
+  const pendingDrafts = Boolean(inlineCueEdit) || Object.keys(cueDrafts).length > 0;
+  const restore = useStableCallback((direction: HistoryDirection) => {
+    if (busy || pendingDrafts || !history[direction].length) return;
+    const next = restoreTracks(history, direction);
+    const changed = next.tracks.find(track => !tracks.includes(track));
+    if (changed) setSelectedTrackId(changed.id);
+    if (
+      selectedCue &&
+      !next.tracks.some((track) => track.id === selectedCue.trackId && track.cues[selectedCue.cueIndex])
+    )
+      editor.setSelectedCue(undefined);
+    setHistory(next);
+  });
+  useEffect(() => {
+    function handleHistory(event: KeyboardEvent) {
+      const direction = historyShortcut(event);
+      if (!direction) return;
+      event.preventDefault();
+      restore(direction);
+    }
+    window.addEventListener("keydown", handleHistory);
+    return () => window.removeEventListener("keydown", handleHistory);
+  }, [restore]);
+
   const visibleCues = useMemo(
     () => visibleCuesAt(tracks, positionMs, inlineCueEdit),
     [inlineCueEdit, positionMs, tracks],
   );
+
+  const cueIndex =
+    (selectedCue?.trackId === selectedTrack?.id ? selectedCue?.cueIndex : undefined) ??
+    visibleCues.find((entry) => entry.track.id === selectedTrack?.id)?.cueIndex ??
+    0;
+  const styledCue = selectedTrack?.cues[cueIndex];
+  const single = individual && !!styledCue;
+  function applyStyle(patch?: Overrides) {
+    if (!single) {
+      setHistory((current) =>
+        recordTracks(
+          current,
+          current.tracks,
+          patch ? resolveStyle(current.masterStyle, patch) : defaultStyle,
+        ),
+      );
+      return;
+    }
+    setTracks((current) =>
+      current.map((track) =>
+        track.id !== selectedTrack?.id
+          ? track
+          : {
+              ...track,
+              cues: track.cues.map((cue, i) =>
+                i === cueIndex ? { ...cue, style: patch ? { ...cue.style, ...patch } : {} } : cue,
+              ),
+            },
+      ),
+    );
+  }
 
   function handleVideoChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -249,7 +329,12 @@ export function SubtitleWorkbench() {
     if (removedTrackIds.size > 0) {
       clearTrackBrowserState(removedTrackIds);
     }
-    setTracks((current) => current.filter((track) => track.origin === "file"));
+    setHistory((current) =>
+      createHistory(
+        current.tracks.filter((track) => track.origin === "file"),
+        current.masterStyle,
+      ),
+    );
     setVideoUrl(URL.createObjectURL(file));
 
     try {
@@ -271,9 +356,9 @@ export function SubtitleWorkbench() {
         offsetMs: 0,
       }));
       setInspection(result);
-      setTracks((current) => {
-        const files = current.filter((track) => track.origin === "file");
-        return [...embeddedTracks, ...files];
+      setHistory((current) => {
+        const files = current.tracks.filter((track) => track.origin === "file");
+        return createHistory([...embeddedTracks, ...files], current.masterStyle);
       });
       setVideoWarnings([
         ...result.warnings,
@@ -312,6 +397,7 @@ export function SubtitleWorkbench() {
     setError("");
 
     const imported: Track[] = [];
+    let importedStyle = tracks.length ? masterStyle : undefined;
     const importNotices: ImportNotice[] = [];
     for (const file of files) {
       if (!isSubtitleFile(file)) {
@@ -328,6 +414,15 @@ export function SubtitleWorkbench() {
         if (parsed.cues.length === 0) {
           continue;
         }
+        let cues = parsed.cues;
+        if (parsed.format === "ass") {
+          const presentation = readAssPresentation(new TextDecoder().decode(sourceBytes));
+          importedStyle ??= presentation.master;
+          cues = cues.map((cue, i) => {
+            const { style, placement } = presentation.cue(i, importedStyle);
+            return { ...cue, style, ...(placement && { placement }) };
+          });
+        }
         imported.push({
           id: fileTrackId(file),
           title: inferTrackTitle(file.name, videoFile?.name),
@@ -339,7 +434,7 @@ export function SubtitleWorkbench() {
           filename: file.name,
           enabled: true,
           offsetMs: 0,
-          cues: parsed.cues,
+          cues,
           sourceBytes,
         });
       } catch (cause) {
@@ -350,10 +445,14 @@ export function SubtitleWorkbench() {
     }
 
     const importedIds = new Set(imported.map((track) => track.id));
-    setTracks((current) => [
-      ...current.filter((track) => !importedIds.has(track.id)),
-      ...imported,
-    ]);
+    if (imported.length)
+      setHistory((current) =>
+        recordTracks(
+          current,
+          [...current.tracks.filter((track) => !importedIds.has(track.id)), ...imported],
+          importedStyle ?? current.masterStyle,
+        ),
+      );
     clearTrackBrowserState(importedIds);
     setNotices(importNotices);
     if (!selectedTrackId && imported[0]) {
@@ -466,7 +565,7 @@ export function SubtitleWorkbench() {
     const bounded = Math.max(-maxOffsetMs, Math.min(maxOffsetMs, Math.trunc(offsetMs)));
     setTracks((current) =>
       current.map((track) =>
-        track.id === id ? { ...track, offsetMs: bounded } : track,
+        track.id === id && track.offsetMs !== bounded ? { ...track, offsetMs: bounded } : track,
       ),
     );
   }
@@ -532,11 +631,11 @@ export function SubtitleWorkbench() {
     );
   }
 
-  async function downloadTrack(track: Track, format: "srt" | "vtt") {
+  async function downloadTrack(track: Track, format: MergeFormat) {
     setBusy(`Converting ${track.title}…`);
     setError("");
     try {
-      const result = await mergeTracks([{ ...track, enabled: true }], format);
+      const result = await mergeTracks([{ ...track, enabled: true }], format, masterStyle);
       triggerDownload(result.content, result.mimeType, downloadName(track, result.extension));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The subtitle track could not be converted.");
@@ -549,10 +648,13 @@ export function SubtitleWorkbench() {
     setBusy("Merging the files…");
     setError("");
     try {
-      const result = await mergeTracks(tracks, exportFormat);
-      const name = mergedFileName(tracks.filter((track) => track.enabled), result.extension);
+      const result = await mergeTracks(tracks, exportFormat, masterStyle);
+      const name = mergedFileName(
+        tracks.filter((track) => track.enabled),
+        result.extension,
+      );
       triggerDownload(result.content, result.mimeType, name);
-      setLastDownload({ name, tracks, format: exportFormat });
+      setLastDownload({ name, tracks, format: exportFormat, masterStyle });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The subtitle tracks could not be merged.");
     } finally {
@@ -584,8 +686,44 @@ export function SubtitleWorkbench() {
         onRemoveTrack={removeTrack}
       />
 
+      {(tracks.length > 0 || history.redo.length > 0) && (
+        <div className="detail-actions" role="group" aria-label="Editing history">
+          {(["undo", "redo"] as const).map(direction => (
+            <button type="button" className="secondary-button" key={direction}
+              disabled={Boolean(busy) || pendingDrafts || !history[direction].length}
+              title={pendingDrafts ? "Save your edited lines first." : direction === "undo" ? "Ctrl/⌘ Z" : "Ctrl/⌘ Shift Z"}
+              onClick={() => restore(direction)}>
+              {direction === "undo" ? "Undo edit" : "Redo edit"}
+            </button>
+          ))}
+          {tracks.length > 0 && (
+            <button
+              type="button"
+              className="secondary-button"
+              aria-pressed={showStyle}
+              onClick={() => setShowStyle(!showStyle)}
+            >
+              {styleLabels("en").style}
+            </button>
+          )}
+        </div>
+      )}
+      {showStyle && selectedTrack && (
+        <StyleFields
+          locale="en"
+          individual={single}
+          cueNumber={styledCue ? cueIndex + 1 : undefined}
+          value={single ? resolveStyle(masterStyle, styledCue.style) : masterStyle}
+          overrides={styledCue?.style ?? {}}
+          disabled={Boolean(busy) || pendingDrafts}
+          onScope={setIndividual}
+          onChange={applyStyle}
+          onReset={() => applyStyle()}
+        />
+      )}
       <div className="video-editor-stack">
         <PreviewPanel
+          masterStyle={masterStyle}
           videoRef={videoRef}
           videoUrl={videoUrl}
           inspection={inspection}
@@ -594,7 +732,6 @@ export function SubtitleWorkbench() {
           exportFormat={exportFormat}
           seek={seek}
           visibleCues={visibleCues}
-          cuePlacements={editor.cuePlacements}
           selectedCue={selectedCue}
           selectedCueContext={editor.selectedCueContext}
           inlineCueEdit={inlineCueEdit}
@@ -626,6 +763,7 @@ export function SubtitleWorkbench() {
       </div>
 
       <MergePanel
+        masterStyle={masterStyle}
         tracks={tracks}
         positionMs={positionMs}
         format={exportFormat}
@@ -641,14 +779,12 @@ export function SubtitleWorkbench() {
         <TrackDetailPanel
           track={selectedTrack}
           tracks={tracks}
-          history={editor.selectedHistory}
           hasCueDrafts={editor.selectedTrackHasDrafts}
           busy={busy}
           driftDraft={editor.driftDraft}
           quality={quality}
           seek={seek}
           onSelectTrack={selectTrack}
-          onRestoreDocument={editor.restoreAcceptedDocument}
           onDownloadSource={downloadSourceTrack}
           onDownloadTrack={downloadTrack}
           onDriftDraftChange={editor.setDriftDraftValue}
@@ -661,6 +797,7 @@ export function SubtitleWorkbench() {
             cueTextRefs={editor.cueTextRefs}
             busy={Boolean(busy)}
             onDraftChange={editor.setCueDraftValue}
+            onSelectCue={editor.selectCue}
             onSeek={seek}
             onCaptureAnchor={editor.captureDriftAnchor}
             onSave={editor.saveCueEdit}

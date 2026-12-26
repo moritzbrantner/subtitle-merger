@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import "./editor.css";
 import "./merge-flow.css";
+import "../shared/style-fields.css";
 
 const title = "Subtitle Merger: show two subtitles at once";
 const description =

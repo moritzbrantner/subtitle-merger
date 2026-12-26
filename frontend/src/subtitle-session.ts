@@ -6,11 +6,16 @@ import type {
 import type { TimelineAudioItemData } from '@moritzbrantner/timeline-editor/audio'
 import type { TimelineTextItemData } from '@moritzbrantner/timeline-editor/text'
 
+import { readAssPresentation } from '../../site/shared/ass-presentation'
+import type { SubtitleStyle } from '../../site/shared/subtitle-style'
 import type { ReferenceVideoAudio } from './reference-video-audio'
+import { clearCueStyle } from './subtitle-style'
 
 export type TimelineItemData = TimelineTextItemData | TimelineAudioItemData
 export type SubtitleAsset = TimelineWorkbenchAsset<TimelineTextItemData>
-export type SubtitleDocument = TimelineEditorDocument<Record<string, unknown>, TimelineItemData>
+export type SubtitleDocument = TimelineEditorDocument<Record<string, unknown>, TimelineItemData> & {
+  masterStyle?: SubtitleStyle
+}
 
 export type SubtitleSession = {
   assets: SubtitleAsset[]
@@ -166,8 +171,22 @@ export function buildSubtitleSession(
   referenceVideoDurationMs: number,
   assets: SubtitleAsset[],
   referenceAudio?: ReferenceVideoAudio,
+  existingStyle?: SubtitleStyle,
 ): SubtitleSession {
+  let masterStyle = existingStyle
   const subtitleTracks = assets.map((asset) => {
+    let data = asset.data
+    if (data?.format === 'ass' && data.text) {
+      const presentation = readAssPresentation(data.text)
+      masterStyle ??= presentation.master
+      data = {
+        ...data,
+        cues: data.cues?.map((cue, index) => ({
+          ...clearCueStyle(cue),
+          ...presentation.cue(index, masterStyle).style,
+        })),
+      }
+    }
     const trackId = `subtitle-${asset.id}`
     const speakers = [...speakerIndex(asset.data?.cues ?? []).keys()]
     const trackLabel = getTrackLabel(asset.label, speakers)
@@ -192,7 +211,7 @@ export function buildSubtitleSession(
           durationMs: cueSequenceDurationMs,
           kind: 'text',
           color: asset.color,
-          data: asset.data,
+          data,
         },
       ],
     }
@@ -200,6 +219,7 @@ export function buildSubtitleSession(
   const itemIds = subtitleTracks.flatMap((track) => track.items.map((item) => item.id))
   const trackIds = subtitleTracks.map((track) => track.id)
   const baseDocument: SubtitleDocument = {
+    masterStyle,
     durationMs: Math.max(referenceVideoDurationMs, ...assets.map(getLastCueEndMs), 1_000),
     currentTimeMs: 0,
     tracks: subtitleTracks,

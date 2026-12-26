@@ -1,4 +1,9 @@
+import type { Overrides } from "../shared/subtitle-style";
+import type { CuePlacement } from "./editor-interaction";
+
 export type Cue = {
+  style?: Overrides;
+  placement?: CuePlacement;
   startMs: number;
   endMs: number;
   text: string;

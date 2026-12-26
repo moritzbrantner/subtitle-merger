@@ -1,4 +1,3 @@
-import { useMemo, useRef, useState } from 'react'
 import { Button } from '@moritzbrantner/ui/components/stable/button'
 import {
   Dialog,
@@ -10,6 +9,9 @@ import {
   DialogTitle,
 } from '@moritzbrantner/ui/components/stable/dialog'
 import { Label } from '@moritzbrantner/ui/components/stable/label'
+import { useMemo, useRef, useState } from 'react'
+
+import { getMessages, type Locale } from './localization'
 import {
   exportSubtitleTrack,
   listEditableSubtitleTracks,
@@ -17,7 +19,7 @@ import {
 } from './subtitle-export'
 import { downloadSubtitleExport, resolveExportTrackId } from './subtitle-export-ui'
 import type { SubtitleDocument } from './subtitle-session'
-import { getMessages, type Locale } from './localization'
+
 import './SubtitleExportDialog.css'
 
 type SubtitleExportDialogProps = {
@@ -29,10 +31,10 @@ type SubtitleExportDialogProps = {
 }
 
 function restoreFileMenuFocus(event: Event) {
-  const fileButton = window.document.querySelector<HTMLElement>(
-    'button[aria-controls="file-menu"]',
-  )
-  if (!fileButton) { return }
+  const fileButton = window.document.querySelector<HTMLElement>('button[aria-controls="file-menu"]')
+  if (!fileButton) {
+    return
+  }
 
   event.preventDefault()
   fileButton.focus()
@@ -70,14 +72,18 @@ export function SubtitleExportDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) { onClose() }
+        if (!nextOpen) {
+          onClose()
+        }
       }}
     >
       <DialogContent
         className="subtitle-export-dialog"
         showCloseButton={false}
         onOpenAutoFocus={(event) => {
-          if (!trackSelectRef.current) { return }
+          if (!trackSelectRef.current) {
+            return
+          }
           event.preventDefault()
           trackSelectRef.current.focus()
         }}
@@ -141,6 +147,16 @@ export function SubtitleExportDialog({
                 />
                 WebVTT
               </label>
+              <label>
+                <input
+                  type="radio"
+                  name="subtitle-export-format"
+                  value="ass"
+                  checked={format === 'ass'}
+                  onChange={() => setFormat('ass')}
+                />
+                ASS
+              </label>
             </fieldset>
           </div>
         ) : (
@@ -159,11 +175,7 @@ export function SubtitleExportDialog({
               {messages.cancel}
             </Button>
           </DialogClose>
-          <Button
-            type="button"
-            disabled={tracks.length === 0 || !trackId}
-            onClick={exportTrack}
-          >
+          <Button type="button" disabled={tracks.length === 0 || !trackId} onClick={exportTrack}>
             {messages.export}
           </Button>
         </DialogFooter>

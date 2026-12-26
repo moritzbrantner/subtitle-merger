@@ -9,12 +9,16 @@ import {
   Plus,
   Search,
   Trash2,
+  Type,
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import type { AppMessages } from '../localization'
+import { StyleFields, styleLabels } from '../../../site/shared/StyleFields'
+import { defaultStyle, resolveStyle, type SubtitleStyle } from '../../../site/shared/subtitle-style'
+import type { AppMessages, Locale } from '../localization'
 import { speakerIndex, type SpeakerEdit, type SubtitleDocument } from '../subtitle-session'
+import { clearCueStyle, cueOverrides } from '../subtitle-style'
 import { cueCommand, type CueCommand, type CueItem } from './cue-edit'
 import { SpeakerField } from './SpeakerField'
 import { Timecode } from './Timecode'
@@ -25,7 +29,7 @@ type EditorProps = {
   time: number
   duration: number
   changeSpeaker: (change: SpeakerEdit) => void
-  edit: (command: CueCommand) => void
+  edit: (command: CueCommand, typingGroup?: string) => void
   seek: (time: number) => void
 }
 
@@ -39,6 +43,7 @@ function CueRow({
   changeSpeaker,
   position,
   onEditing,
+  onSelect,
   time,
   duration,
   edit,
@@ -50,18 +55,20 @@ function CueRow({
   row: Row
   position: number
   onEditing: (key?: string) => void
+  onSelect: () => void
 }) {
   const { item, index, cue } = row
   const start = item.startMs + cue.startMs
   const end = item.startMs + cue.endMs
-  const update = (patch: Partial<TimelineTextCue>) =>
-    edit(cueCommand(item, index, { ...cue, ...patch }))
+  const typingGroup = useRef<string | undefined>(undefined)
+  const update = (patch: Partial<TimelineTextCue>, group?: string) =>
+    edit(cueCommand(item, index, { ...cue, ...patch }), group)
   const text = cue.overrideText ?? cue.text
   const mark = Math.round(time)
   const setStart = (ms: number) => update({ startMs: ms - item.startMs })
   const setEnd = (ms: number) => update({ endMs: ms - item.startMs })
   return (
-    <article className="cue" aria-current={time >= start && time < end}>
+    <article className="cue" onFocusCapture={onSelect} aria-current={time >= start && time < end}>
       <button
         className="cue-number"
         title={messages.seek}
@@ -127,18 +134,22 @@ function CueRow({
       )}
       <div className="cue-copy" data-text={text}>
         <textarea
+          data-live-edit=""
           rows={1}
           aria-label={messages.cueText}
           placeholder={messages.cueText}
           value={text}
           onFocus={() => {
+            typingGroup.current = crypto.randomUUID()
             onEditing(item.id + '-' + index)
             if (time < start || time >= end) {
               seek(start)
             }
           }}
           onBlur={() => onEditing()}
-          onChange={(event) => update({ text: event.target.value, overrideText: undefined })}
+          onChange={(event) =>
+            update({ text: event.target.value, overrideText: undefined }, typingGroup.current)
+          }
         />
       </div>
       <button
@@ -157,7 +168,21 @@ const pageSize = 40
 
 const voiceColors = ['#8672e7', '#25a493', '#db9146', '#508eda', '#cd6895', '#859e43']
 
-export function CueEditor({ track, children, ...props }: EditorProps & { children: ReactNode }) {
+export function CueEditor({
+  track,
+  children,
+  locale,
+  masterStyle = defaultStyle,
+  setMasterStyle,
+  ...props
+}: EditorProps & {
+  children: ReactNode
+  locale: Locale
+  masterStyle?: SubtitleStyle
+  setMasterStyle: (style: SubtitleStyle) => void
+}) {
+  const [showStyle, setShowStyle] = useState(false)
+  const [individual, setIndividual] = useState(false)
   const { messages, time, duration, edit, seek } = props
   const [showSpeakers, setShowSpeakers] = useState(false)
   const orderedRows = useMemo(
@@ -180,6 +205,7 @@ export function CueEditor({ track, children, ...props }: EditorProps & { childre
   const hasSpeakers = showSpeakers || speakers.size > 0
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<string>()
+  const [focusedCue, setFocusedCue] = useState<string>()
   const [page, setPage] = useState(0)
   const [follow, setFollow] = useState(true)
   const list = useRef<HTMLDivElement>(null)
@@ -199,6 +225,21 @@ export function CueEditor({ track, children, ...props }: EditorProps & { childre
           editing ? editing === item.id + '-' + index : time >= item.startMs + cue.startMs,
         )
       : -1
+  const selected =
+    rows.find(
+      ({ item, index, cue }) =>
+        focusedCue === item.id + '-' + index &&
+        time >= item.startMs + cue.startMs &&
+        time < item.startMs + cue.endMs,
+    ) ??
+    rows.findLast(
+      ({ item, cue }) => item.startMs + cue.startMs <= time && time < item.startMs + cue.endMs,
+    ) ??
+    rows.findLast(({ item, cue }) => item.startMs + cue.startMs <= time) ??
+    rows[0]
+  const overrides =
+    selected?.item.data?.mediaType === 'text' ? cueOverrides(selected.item.data, selected.cue) : {}
+  const single = individual && !!selected
   const currentPage =
     activeIndex >= 0
       ? Math.floor(activeIndex / pageSize)
@@ -267,10 +308,24 @@ export function CueEditor({ track, children, ...props }: EditorProps & { childre
             />
           </label>
           <button
+            aria-pressed={showStyle}
+            aria-label={styleLabels(locale).style}
+            title={styleLabels(locale).style}
+            onClick={() => {
+              setShowStyle(!showStyle)
+              setShowSpeakers(false)
+            }}
+          >
+            <Type />
+          </button>
+          <button
             aria-pressed={showSpeakers}
             title={messages.speakerIndex}
             aria-label={messages.speakerIndex}
-            onClick={() => setShowSpeakers(!showSpeakers)}
+            onClick={() => {
+              setShowSpeakers(!showSpeakers)
+              setShowStyle(false)
+            }}
           >
             <Users />
             <span className="index-label">{messages.speakerIndex}</span>
@@ -293,6 +348,24 @@ export function CueEditor({ track, children, ...props }: EditorProps & { childre
           </button>
         </div>
       </div>
+      {showStyle && (
+        <StyleFields
+          locale={locale}
+          individual={single}
+          cueNumber={selected?.position}
+          value={single ? resolveStyle(masterStyle, overrides) : masterStyle}
+          overrides={overrides}
+          onScope={setIndividual}
+          onChange={(patch) => {
+            if (single) edit(cueCommand(selected.item, selected.index, { ...selected.cue, ...patch }))
+            else setMasterStyle(resolveStyle(masterStyle, patch))
+          }}
+          onReset={() => {
+            if (single) edit(cueCommand(selected.item, selected.index, clearCueStyle(selected.cue)))
+            else setMasterStyle(defaultStyle)
+          }}
+        />
+      )}
       <datalist id="track-speakers">
         {Array.from(speakers.keys(), (actor) => (
           <option value={actor} key={actor} />
@@ -335,6 +408,7 @@ export function CueEditor({ track, children, ...props }: EditorProps & { childre
               speakerColor={speakerColors.get(row.cue.actor?.trim() ?? '')}
               position={row.position}
               onEditing={setEditing}
+              onSelect={() => setFocusedCue(row.item.id + '-' + row.index)}
               {...props}
             />
           ))}
