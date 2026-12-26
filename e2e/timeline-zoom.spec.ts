@@ -59,6 +59,7 @@ test('maximum zoom out fits the Reference Video and keeps the zoom control reada
   })
 
   await page.goto('/')
+  await page.addStyleTag({ content: ':root {font-family: "DejaVu Sans", monospace}' })
   await loadVideoByPath(page, fixturePath)
   await expect(page.getByTestId('reference-video')).toBeVisible()
 
