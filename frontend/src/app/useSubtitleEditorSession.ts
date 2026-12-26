@@ -14,6 +14,9 @@ import {
   attachReferenceAudio,
   buildSubtitleSession,
   createEmptySubtitleDocument,
+  editSpeaker,
+  syncSpeakerLabels,
+  type SpeakerEdit,
   type SubtitleAsset,
   type SubtitleDocument,
   type SubtitleSession,
@@ -41,6 +44,7 @@ type SubtitleEditorSessionAction =
       referenceVideoDurationMs: number
       referenceAudio: ReferenceVideoAudio
     }
+  | { type: 'speaker'; change: SpeakerEdit }
   | { type: 'edit'; command: CueCommand }
   | { type: 'set-current-time'; currentTimeMs: number }
   | { type: 'document-changed'; document: SubtitleDocument }
@@ -82,6 +86,33 @@ export function createSubtitleEditorSessionInitialState(): SubtitleEditorSession
   }
 }
 
+function recordEdit(
+  state: SubtitleEditorSessionState,
+  document: SubtitleDocument,
+  label: string,
+  selection = state.selection,
+): SubtitleEditorSessionState {
+  if (state.document === document) return state
+  const transaction = {
+    id: crypto.randomUUID(),
+    label,
+    before: state.document,
+    after: document,
+    selectionBefore: state.selection,
+    selectionAfter: selection,
+  }
+  return {
+    ...state,
+    document,
+    selection,
+    history: boundedHistory({
+      ...state.history,
+      undoStack: [...state.history.undoStack, transaction],
+      redoStack: [],
+    } as EditorHistory),
+  }
+}
+
 export function reduceSubtitleEditorSession(
   state: SubtitleEditorSessionState,
   action: SubtitleEditorSessionAction,
@@ -98,6 +129,8 @@ export function reduceSubtitleEditorSession(
         history: createEditorHistory(),
         transportState: defaultTransportState,
       }
+    case 'speaker':
+      return recordEdit(state, editSpeaker(state.document, action.change), 'Edit speaker')
     case 'edit': {
       const result = applyTimelineEditorCommandWithHistory(
         state.document,
@@ -107,7 +140,7 @@ export function reduceSubtitleEditorSession(
       )
       return {
         ...state,
-        document: result.document,
+        document: syncSpeakerLabels(state.document, result.document),
         selection: result.selection,
         history: boundedHistory(result.history),
       }
@@ -122,24 +155,9 @@ export function reduceSubtitleEditorSession(
         durationMs: Math.max(state.document.durationMs ?? 0, session.document.durationMs ?? 0),
         tracks: [...state.document.tracks, ...session.document.tracks],
       }
-      const transaction = {
-        id: session.document.tracks.map((track) => track.id).join('/'),
-        label: 'Add subtitles',
-        before: state.document,
-        after: document,
-        selectionBefore: state.selection,
-        selectionAfter: session.selection,
-      }
       return {
-        ...state,
-        document,
+        ...recordEdit(state, document, 'Add subtitles', session.selection),
         assets: [...state.assets, ...session.assets],
-        selection: session.selection,
-        history: {
-          ...state.history,
-          undoStack: [...state.history.undoStack, transaction],
-          redoStack: [],
-        } as EditorHistory,
       }
     }
     case 'attach-reference-audio':
@@ -160,7 +178,7 @@ export function reduceSubtitleEditorSession(
     case 'document-changed': {
       // A late waveform must survive undo to a snapshot taken while audio was decoding.
       const audio = state.document.tracks.find((track) => track.id === 'reference-audio')
-      const next = action.document
+      const next = syncSpeakerLabels(state.document, action.document)
       if (audio && !next.tracks.some((track) => track.id === audio.id)) {
         return { ...state, document: { ...next, tracks: [audio, ...next.tracks] } }
       }
@@ -246,6 +264,7 @@ export function useSubtitleEditorSession() {
     tracks,
     activeTrack,
     edit,
+    changeSpeaker: (change: SpeakerEdit) => dispatch({ type: 'speaker', change }),
     replaceSession,
     appendAssets,
     attachReferenceAudio: attachReferenceAudioToSession,

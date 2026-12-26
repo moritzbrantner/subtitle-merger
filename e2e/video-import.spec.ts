@@ -313,3 +313,87 @@ test('keeps the waveform and both subtitle lanes in view at laptop size', async 
   await page.getByLabel('Preview subtitles').selectOption('off')
   await expect(page.getByTestId('subtitle-preview-cue')).toHaveCount(0)
 })
+
+test('configures one transcription with two translations and corrects speaker labels', async ({
+  page,
+}) => {
+  await page.route('**/api/generation-preflight', (route) =>
+    route.fulfill({
+      json: {
+        ready: true,
+        cacheDir: '/cache',
+        modelDownloadsAutomatic: true,
+        diarizationAvailable: true,
+      },
+    }),
+  )
+  await page.route('**/api/video-loads', (route) => route.fulfill({ json: loadedVideo }))
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.route('**/api/subtitle-sessions', (route) =>
+    route.fulfill({ json: { sessionId: 'session' } }),
+  )
+  const track = (language: string) => ({
+    language,
+    pivoted: false,
+    cues: [
+      { startMs: 0, endMs: 500, actor: 'speaker_0', text: language },
+      { startMs: 500, endMs: 1000, actor: 'speaker_0', text: language },
+    ],
+  })
+  await page.route('**/api/subtitle-jobs', async (route) => {
+    const body = route.request().postData() ?? ''
+    for (const [field, value] of Object.entries({
+      model: 'base',
+      alignment: 'false',
+      diarize: 'true',
+      speakerCount: '2',
+      sourceLanguage: 'en',
+    })) {
+      expect(body).toContain(`name="${field}"\r\n\r\n${value}\r\n`)
+    }
+    expect([...body.matchAll(/name="targetLanguage"\r\n\r\n(\w+)/g)].map((match) => match[1])).toEqual([
+      'de',
+      'fr',
+    ])
+    await route.fulfill({
+      json: {
+        jobId: 'job',
+        sessionId: 'session',
+        state: 'completed',
+        phase: 'completed',
+        progress: 100,
+        message: 'Generated',
+        sourceTrack: track('en'),
+        translationTrack: track('de'),
+        additionalTranslationTracks: [track('fr')],
+      },
+    })
+  })
+  await page.goto('/')
+  await loadVideoByPath(page, fixturePath)
+  const select = (name: string) => page.getByRole('combobox', { name, exact: true })
+  await select('Model').selectOption('base')
+  await select('Spoken language').selectOption('en')
+  await page.getByLabel('Word alignment').uncheck()
+  await page.getByLabel('Identify speakers').check()
+  await select('Speaker count').selectOption('2')
+  await select('Translate to').selectOption('it')
+  await select('Translate to').selectOption('de')
+  await page.getByRole('button', { name: 'Remove Italian' }).click()
+  await select('Translate to').selectOption('fr')
+  await page.getByRole('button', { name: 'Generate subtitles' }).click()
+  await expect(select('Track').locator('option')).toHaveCount(3)
+  await select('Track').selectOption({ index: 2 })
+  await expect(page.getByLabel('Subtitle text').first()).toHaveValue('fr')
+  await page.getByRole('button', { name: 'Speaker index' }).click()
+  const name = page.getByLabel('Rename speaker speaker_0')
+  await name.fill('Host')
+  await name.press('Enter')
+  await expect(select('Speaker').first()).toHaveValue('Host')
+  await expect(select('Speaker').last()).toHaveValue('Host')
+  await select('Speaker').last().fill('Guest')
+  await select('Speaker').last().press('Enter')
+  await expect(page.getByLabel('Rename speaker Guest')).toBeVisible()
+  await select('Track').selectOption({ index: 0 })
+  await expect(select('Speaker').first()).toHaveValue('speaker_0')
+})

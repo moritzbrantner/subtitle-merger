@@ -9,12 +9,14 @@ import {
   Plus,
   Search,
   Trash2,
+  Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { AppMessages } from '../localization'
-import type { SubtitleDocument } from '../subtitle-session'
+import { speakerIndex, type SpeakerEdit, type SubtitleDocument } from '../subtitle-session'
 import { cueCommand, type CueCommand, type CueItem } from './cue-edit'
+import { SpeakerField } from './SpeakerField'
 import { Timecode } from './Timecode'
 
 type EditorProps = {
@@ -22,6 +24,7 @@ type EditorProps = {
   track: SubtitleDocument['tracks'][number]
   time: number
   duration: number
+  changeSpeaker: (change: SpeakerEdit) => void
   edit: (command: CueCommand) => void
   seek: (time: number) => void
 }
@@ -30,6 +33,9 @@ type Row = { item: CueItem; index: number; cue: TimelineTextCue }
 
 function CueRow({
   row,
+  track,
+  showSpeakers,
+  changeSpeaker,
   position,
   onEditing,
   time,
@@ -37,7 +43,8 @@ function CueRow({
   edit,
   seek,
   messages,
-}: Omit<EditorProps, 'track'> & {
+}: EditorProps & {
+  showSpeakers: boolean
   row: Row
   position: number
   onEditing: (key?: string) => void
@@ -104,6 +111,20 @@ function CueRow({
           <Trash2 size={15} />
         </button>
       </div>
+      {(showSpeakers || cue.actor) && (
+        <label className="cue-speaker">
+          {messages.speaker}
+          <SpeakerField
+            name={cue.actor ?? ''}
+            label={messages.speaker}
+            list="track-speakers"
+            disabled={!!(track.locked || item.locked)}
+            onCommit={(name) =>
+              changeSpeaker({ trackId: track.id, name, target: { itemId: item.id, index } })
+            }
+          />
+        </label>
+      )}
       <textarea
         rows={2}
         aria-label={messages.cueText}
@@ -126,6 +147,14 @@ const pageSize = 40
 
 export function CueEditor({ track, ...props }: EditorProps) {
   const { messages, time, duration, edit, seek } = props
+  const [showSpeakers, setShowSpeakers] = useState(false)
+  const speakers = useMemo(
+    () =>
+      speakerIndex(
+        track.items.flatMap((item) => (item.data?.mediaType === 'text' ? (item.data.cues ?? []) : [])),
+      ),
+    [track.items],
+  )
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<string>()
   const [page, setPage] = useState(0)
@@ -145,6 +174,7 @@ export function CueEditor({ track, ...props }: EditorProps) {
         ({ cue, item, index }) =>
           !query ||
           editing === item.id + '-' + index ||
+          cue.actor?.toLowerCase().includes(query) ||
           (cue.overrideText ?? cue.text).toLowerCase().includes(query),
       )
   }, [track.items, search, editing])
@@ -220,6 +250,16 @@ export function CueEditor({ track, ...props }: EditorProps) {
           />
         </label>
         <button
+          aria-pressed={showSpeakers}
+          title={messages.speakerIndex}
+          aria-label={messages.speakerIndex}
+          onClick={() => setShowSpeakers(!showSpeakers)}
+        >
+          <Users />
+          <span className="index-label">{messages.speakerIndex}</span>
+          {speakers.size || null}
+        </button>
+        <button
           aria-pressed={follow}
           title={messages.follow}
           aria-label={messages.follow}
@@ -235,12 +275,37 @@ export function CueEditor({ track, ...props }: EditorProps) {
           {messages.addCue}
         </button>
       </div>
+      <datalist id="track-speakers">
+        {Array.from(speakers.keys(), (actor) => (
+          <option value={actor} key={actor} />
+        ))}
+      </datalist>
+      {showSpeakers && (
+        <section className="speaker-index" aria-label={messages.speakerIndex}>
+          <strong>{messages.speakerIndex}</strong>
+          <p>{messages.speakerHint}</p>
+          {Array.from(speakers, ([actor, count]) => (
+            <div key={actor}>
+              <Users size={14} />
+              <SpeakerField
+                label={messages.renameSpeaker + ' ' + actor}
+                name={actor}
+                disabled={!!track.locked}
+                onCommit={(name) => props.changeSpeaker({ trackId: track.id, name, target: { actor } })}
+              />
+              <span>× {count}</span>
+            </div>
+          ))}
+        </section>
+      )}
       <div ref={list} className="cue-list" key={currentPage}>
         {!rows.length && <p>{search ? messages.noMatches : messages.addCue}</p>}
         {rows.slice(offset, offset + pageSize).map((row, i) => (
           <CueRow
             key={row.item.id + '-' + row.index}
             row={row}
+            track={track}
+            showSpeakers={showSpeakers}
             position={offset + i + 1}
             onEditing={setEditing}
             {...props}

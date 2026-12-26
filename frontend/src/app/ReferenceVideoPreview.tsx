@@ -91,6 +91,7 @@ function SubtitlePreviewCue({ activeCue }: { activeCue: ActiveSubtitlePreviewCue
       data-track-id={activeCue.trackId}
       style={getCueTextStyle(activeCue.cue, activeCue.style)}
     >
+      {activeCue.cue.actor && <strong>{activeCue.cue.actor}: </strong>}
       {activeCue.cue.overrideText ?? activeCue.cue.text}
     </div>
   )

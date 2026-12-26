@@ -163,7 +163,7 @@ test('opens, generates, edits and exports subtitles through the application shel
 
   await expect(page.getByTestId('reference-video')).toBeVisible()
   await expect(page.getByRole('heading', { name: fixtureFilename })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Generate subtitles' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Transcription settings' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Identify speakers' })).toHaveCount(0)
   await page.getByText(/Missing AI models download automatically/).click()
   await expect(page.getByText('Speaker identification is not included in this build.')).toBeVisible()

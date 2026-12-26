@@ -65,16 +65,10 @@ export function SubtitlePanel({
             <GenerationPanel
               messages={messages}
               locale={locale}
-              sourceLanguage={generation.sourceLanguage}
-              targetLanguage={generation.targetLanguage}
-              draft={generation.draft}
-              onDraftChange={generation.setDraft}
-              diarize={generation.diarize}
+              settings={generation.settings}
+              onChange={generation.setSettings}
               isGenerating={generation.isGenerating}
               generationMessage={generation.generationMessage}
-              onSourceLanguageChange={generation.setSourceLanguage}
-              onTargetLanguageChange={generation.setTargetLanguage}
-              onDiarizeChange={generation.setDiarize}
               onCancel={generation.cancel}
               onGenerate={() => void generation.generate()}
             />
@@ -128,6 +122,7 @@ export function SubtitlePanel({
             duration={document.durationMs ?? duration}
             time={time}
             edit={editor.edit}
+            changeSpeaker={editor.changeSpeaker}
             seek={editor.setCurrentTimeMs}
           />
         </>

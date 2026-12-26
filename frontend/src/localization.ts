@@ -20,7 +20,17 @@ export type AppMessages = {
   noAudio: string
   badPosition: string
 
-  draft: string
+  transcriptionSettings: string
+  model: string
+  wordAlignment: string
+  speakerCount: string
+  diarizationHint: string
+  addLanguage: string
+  removeLanguage: string
+  speakerIndex: string
+  speaker: string
+  renameSpeaker: string
+  speakerHint: string
   title: string
   drop: string
   dropHelp: string
@@ -119,7 +129,17 @@ const messages: Record<Locale, AppMessages> = {
     fit: 'Fit timeline',
     noAudio: 'No audio stream. Import subtitles or start manually.',
     badPosition: 'Enter a time within the media (hh:mm:ss.sss).',
-    draft: 'Quick draft · faster, less precise timing',
+    transcriptionSettings: 'Transcription settings',
+    model: 'Model',
+    wordAlignment: 'Word alignment',
+    speakerCount: 'Speaker count',
+    diarizationHint: 'Diarization estimates voices. Review labels in the speaker index.',
+    addLanguage: 'Add language',
+    removeLanguage: 'Remove',
+    speakerIndex: 'Speaker index',
+    speaker: 'Speaker',
+    renameSpeaker: 'Rename speaker',
+    speakerHint: 'Assign a speaker on a cue. Rename here to update this track.',
     title: 'Subtitle Editor',
     drop: 'Drop audio or video here',
     dropHelp: 'Transcribe speech, translate it, or edit your own subtitles.',
@@ -233,7 +253,18 @@ const messages: Record<Locale, AppMessages> = {
     fit: 'Zeitleiste einpassen',
     noAudio: 'Keine Tonspur. Importiere Untertitel oder beginne manuell.',
     badPosition: 'Gib eine Position im Medium ein (hh:mm:ss.sss).',
-    draft: 'Schnellentwurf · schneller, ungenauere Zeiten',
+    transcriptionSettings: 'Transkription',
+    model: 'Modell',
+    wordAlignment: 'Wortausrichtung',
+    speakerCount: 'Sprecherzahl',
+    diarizationHint:
+      'Die Sprechererkennung ist eine Schätzung. Prüfe die Namen im Sprecherverzeichnis.',
+    addLanguage: 'Sprache hinzufügen',
+    removeLanguage: 'Entfernen',
+    speakerIndex: 'Sprecherverzeichnis',
+    speaker: 'Sprecher',
+    renameSpeaker: 'Sprecher umbenennen',
+    speakerHint: 'Ordne Untertiteln Sprecher zu. Änderungen hier gelten für die gesamte Spur.',
     title: 'Untertitel-Editor',
     drop: 'Audio oder Video hier ablegen',
     dropHelp: 'Sprache transkribieren, übersetzen oder eigene Untertitel bearbeiten.',
@@ -349,7 +380,17 @@ const messages: Record<Locale, AppMessages> = {
     fit: 'Ajustar línea de tiempo',
     noAudio: 'Sin audio. Importa subtítulos o empieza a mano.',
     badPosition: 'Introduce una posición válida (hh:mm:ss.sss).',
-    draft: 'Borrador rápido · tiempos menos precisos',
+    transcriptionSettings: 'Ajustes de transcripción',
+    model: 'Modelo',
+    wordAlignment: 'Alineación de palabras',
+    speakerCount: 'N.º de hablantes',
+    diarizationHint: 'La detección de voces es aproximada. Revisa las etiquetas en el índice.',
+    addLanguage: 'Añadir idioma',
+    removeLanguage: 'Eliminar',
+    speakerIndex: 'Índice de hablantes',
+    speaker: 'Hablante',
+    renameSpeaker: 'Renombrar hablante',
+    speakerHint: 'Asigna un hablante a cada subtítulo. Los cambios aquí afectan a toda la pista.',
     title: 'Editor de subtítulos',
     drop: 'Suelta un audio o vídeo aquí',
     dropHelp: 'Transcribe, traduce o edita tus propios subtítulos.',
