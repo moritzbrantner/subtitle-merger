@@ -34,7 +34,7 @@ export function Workspace({
           </ResizablePanelGroup>
         </ResizablePanel>
         <ResizableHandle className="workspace-divider" aria-label={messages.timelineLabel} />
-        <ResizablePanel defaultSize={stacked ? 320 : '41%'} minSize={190}>
+        <ResizablePanel defaultSize={380} minSize={260}>
           {timeline}
         </ResizablePanel>
       </ResizablePanelGroup>

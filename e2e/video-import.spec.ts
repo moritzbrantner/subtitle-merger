@@ -287,3 +287,29 @@ test('drop, step one frame, mark and undo a manual cue, then export its exact ti
     '00:00:00,542 --> 00:00:01,754\nScene one',
   )
 })
+
+test('keeps the waveform and both subtitle lanes in view at laptop size', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.route('**/api/video-loads', (route) => route.fulfill({ json: loadedVideo }))
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.goto('/')
+  await loadVideoByPath(page, fixturePath)
+  await page.locator('[data-slot="timeline-media-audio-waveform"]').waitFor()
+  await page
+    .getByLabel('Import subtitles', { exact: true })
+    .and(page.locator('input'))
+    .setInputFiles(
+      ['en', 'de'].map((language) =>
+        fileURLToPath(new URL('./fixtures/pages-editor.' + language + '.srt', import.meta.url)),
+      ),
+    )
+  const clips = page.locator('[data-slot="timeline-editor-clip"]')
+  await expect(clips).toHaveCount(3)
+  for (const clip of await clips.all()) {
+    await expect(clip).toBeInViewport({ ratio: 0.99 })
+  }
+  await page.getByLabel('Preview subtitles').selectOption('active')
+  await expect(page.getByTestId('subtitle-preview-cue')).toHaveCount(1)
+  await page.getByLabel('Preview subtitles').selectOption('off')
+  await expect(page.getByTestId('subtitle-preview-cue')).toHaveCount(0)
+})

@@ -1,7 +1,7 @@
 .editor-shell {
   display: grid;
   height: 100dvh;
-  min-height: 560px;
+  min-height: 600px;
   grid-template-rows: auto auto minmax(0, 1fr);
   font-size: 13px;
   line-height: 1.5;
@@ -426,6 +426,7 @@
 }
 .editor-workbench {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 .editor-sidebar {
@@ -631,11 +632,12 @@
   border-top: 1px solid var(--line);
   font-size: 12px;
 }
-.editor-workbench > [data-slot='timeline-workbench'] {
-  height: 100%;
-}
 .editor-workbench
-  :is([data-slot='timeline-workbench-toolbar'], [data-slot='timeline-workbench-transport']) {
+  :is(
+    [data-slot='timeline-workbench-toolbar'],
+    [data-slot='timeline-workbench-transport'],
+    [data-slot='timeline-workbench-canvas']
+  ) {
   --spacing: 0.175rem;
 }
 .spin {
@@ -713,8 +715,12 @@
   .timeline-strip > span {
     flex-shrink: 0;
   }
-  .editor-workbench > [data-slot='timeline-workbench'] {
-    min-width: 760px;
+  .timeline-strip {
+    flex-wrap: wrap;
+  }
+  .generation-result {
+    order: 1;
+    flex-basis: 100%;
   }
   .import-stage {
     padding: 14px;
