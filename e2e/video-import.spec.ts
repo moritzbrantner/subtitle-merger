@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 
 import { routeRangeMedia } from './range-media'
+import { exerciseStyles } from './style-controls'
 import { loadVideoByPath, openVideoPathDialog } from './video-path'
 
 const fixtureFilename = 'acceptance-video.webm'
@@ -505,4 +506,52 @@ test('shares history across typing, track creation, speakers and timeline action
   await page.keyboard.press('Control+y')
   await expect(text).toHaveValue('Replacement')
   await expect(page.locator('[data-slot="timeline-media-audio-waveform"]')).toBeVisible()
+})
+
+test('master style and cue overrides survive undo, export and ASS reimport', async ({ page }) => {
+  await page.route('**/api/video-loads', (route) => route.fulfill({ json: loadedVideo }))
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.goto('/')
+  await loadVideoByPath(page, fixturePath)
+  await expect(page.getByTestId('reference-video-stage')).toBeVisible()
+  const upload = page.getByLabel('Import subtitles', { exact: true }).and(page.locator('input'))
+  await upload.setInputFiles({
+    name: 'voices.srt',
+    mimeType: 'application/x-subrip',
+    buffer: Buffer.from(
+      '1\n00:00:00,000 --> 00:00:01,000\nFirst\n\n2\n00:00:00,300 --> 00:00:01,500\nSecond\n',
+    ),
+  })
+  const position = page.getByRole('textbox', { name: 'Playback position' })
+  await position.fill('00:00.500')
+  await position.press('Enter')
+  const preview = page.getByTestId('subtitle-preview-cue')
+  await expect(preview).toHaveCount(2)
+  await exerciseStyles(
+    page,
+    preview.filter({ hasText: 'Second' }),
+    preview.filter({ hasText: 'First' }),
+  )
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.getByRole('radio', { name: 'ASS', exact: true }).check()
+  const download = page.waitForEvent('download')
+  await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/\.ass$/)
+  const ass = await readFile(await file.path(), 'utf8')
+  expect(ass).toContain('Style: Default,Georgia,72,')
+  expect(ass).toContain('0:00:00.00,0:00:01.00,Default,,0,0,0,,First')
+  expect(ass).toContain('0:00:00.30,0:00:01.50,Default,,0,0,0,,{\\b0}Second')
+  await page.reload()
+  await loadVideoByPath(page, fixturePath)
+  await expect(page.getByTestId('reference-video-stage')).toBeVisible()
+  await upload.setInputFiles({ name: 'voices.ass', mimeType: 'text/x-ssa', buffer: Buffer.from(ass) })
+  await expect(preview.first()).toHaveCSS('font-weight', '700')
+  await position.fill('00:00.500')
+  await position.press('Enter')
+  await expect(preview.filter({ hasText: 'Second' })).toHaveCSS('font-weight', '400')
+  await page.getByRole('button', { name: 'Subtitle style' }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('72')
+  await page.getByLabel('Font', { exact: true }).selectOption('Verdana')
+  await expect(preview.nth(1)).toHaveCSS('font-family', 'Verdana')
 })
