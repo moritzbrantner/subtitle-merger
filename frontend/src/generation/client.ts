@@ -17,6 +17,7 @@ export type GenerationVideo = {
 }
 
 export type StartSubtitleGenerationOptions = {
+  draft?: boolean
   video: GenerationVideo
   targetLanguage?: string
   diarize: boolean
@@ -150,7 +151,7 @@ export async function fetchGenerationPreflight(fetcher: Fetcher = fetch, signal?
     response = await fetcher('/api/generation-preflight', { signal })
   } catch (error) {
     if (signal?.aborted) { throw error }
-    throw new Error('Could not reach the local backend. Start Subtitle Merger with bun start and retry.')
+    throw new Error('Could not reach the local backend. Start Subtitle Editor with bun start and retry.')
   }
   if (!response.ok) { throw new Error(await readGenerationApiError(response)) }
   const value: unknown = await response.json()
@@ -209,7 +210,7 @@ export async function startSubtitleGeneration(
     }
     if (options.sourceLanguage) { form.set('sourceLanguage', options.sourceLanguage) }
     if (options.targetLanguage) { form.set('targetLanguage', options.targetLanguage) }
-    form.set('qualityProfile', 'balanced')
+    form.set('qualityProfile', options.draft ? 'draft' : 'balanced')
     form.set('diarize', String(options.diarize))
     options.signal?.throwIfAborted()
     // Receive the committed job ID even if the view is cancelled during POST.

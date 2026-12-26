@@ -54,6 +54,13 @@ export function createReferenceVideoLoadController(
   dependencies: ReferenceVideoLoadDependencies = defaultDependencies,
 ) {
   let currentAttempt = 0
+  let active: LoadedVideo | undefined
+  function release(media?: LoadedVideo) {
+    if (!media?.audioUrl) { return }
+    void fetch('/api/media/' + encodeURIComponent(media.id), {
+      method: 'DELETE', keepalive: true,
+    }).catch(error => console.warn('Media cleanup failed', error))
+  }
   let referenceAudioAbort: AbortController | undefined
 
   const cancel = () => {
@@ -63,7 +70,7 @@ export function createReferenceVideoLoadController(
   }
 
   const load = async (
-    path: string,
+    path: string | File,
     messages: AppMessages,
     callbacks: ReferenceVideoLoadCallbacks,
   ) => {
@@ -75,8 +82,12 @@ export function createReferenceVideoLoadController(
 
     callbacks.onStarted()
 
+    const audioAbort = new AbortController()
+    referenceAudioAbort = audioAbort
+    let pending: LoadedVideo | undefined
     try {
-      const videoLoad: VideoLoadResponse = await dependencies.requestVideoLoad(path)
+      const videoLoad: VideoLoadResponse = await dependencies.requestVideoLoad(path, fetch, audioAbort.signal)
+      pending = videoLoad.video
       if (!isCurrentAttempt()) { return }
 
       const metadata = await dependencies.probeReferenceVideoMetadata(
@@ -91,8 +102,14 @@ export function createReferenceVideoLoadController(
       )
       if (!isCurrentAttempt()) { return }
 
+      release(active)
+      active = pending
+      pending = undefined
       callbacks.onSessionLoaded({
         referenceVideo: {
+          frameRate: videoLoad.video.frameRate,
+          hasAudio: videoLoad.video.hasAudio,
+          audioOnly: metadata.audioOnly,
           filename: videoLoad.video.filename,
           mediaUrl: videoLoad.video.mediaUrl,
           durationMs: metadata.durationMs,
@@ -102,10 +119,9 @@ export function createReferenceVideoLoadController(
         warnings: subtitles.warnings,
       })
 
-      const audioAbort = new AbortController()
-      referenceAudioAbort = audioAbort
+      if (videoLoad.video.hasAudio === false) { return }
       void dependencies
-        .loadReferenceVideoAudio(videoLoad.video, { signal: audioAbort.signal })
+        .loadReferenceVideoAudio(videoLoad.video, { signal: audioAbort.signal, durationMs: metadata.durationMs })
         .then((referenceAudio) => {
           if (!isCurrentAttempt()) { return }
 
@@ -129,6 +145,7 @@ export function createReferenceVideoLoadController(
         )
       }
     } finally {
+      release(pending)
       if (isCurrentAttempt()) {
         callbacks.onFinished()
       }
@@ -138,7 +155,7 @@ export function createReferenceVideoLoadController(
   return {
     load,
     cancel,
-    dispose: cancel,
+    dispose: () => { cancel(); release(active); active = undefined },
   }
 }
 
@@ -167,7 +184,16 @@ export function useReferenceVideoLoader({
   const [referenceVideo, setReferenceVideo] = useState<ReferenceVideo>()
   const [loadWarnings, setLoadWarnings] = useState<LoadWarning[]>([])
 
-  useEffect(() => () => controller.dispose(), [controller])
+  useEffect(() => {
+    const close = (event: PageTransitionEvent) => {
+      if (!event.persisted) { controller.dispose() }
+    }
+    window.addEventListener('pagehide', close)
+    return () => {
+      window.removeEventListener('pagehide', close)
+      controller.dispose()
+    }
+  }, [controller])
 
   const openVideoDialog = useCallback(() => {
     setVideoPathError(undefined)
@@ -184,7 +210,7 @@ export function useReferenceVideoLoader({
   const clearVideoPathError = useCallback(() => setVideoPathError(undefined), [])
 
   const loadVideo = useCallback(
-    (path: string) =>
+    (path: string | File) =>
       controller.load(path, messages, {
         onStarted: () => {
           setIsLoadingVideo(true)

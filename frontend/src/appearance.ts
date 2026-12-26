@@ -12,7 +12,7 @@ export function normalizeAppearance(value?: string | null): Appearance {
 
 export function getPreferredAppearance(): Appearance {
   if (typeof window === 'undefined') { return 'system' }
-  return normalizeAppearance(window.localStorage.getItem(storageKey))
+  return normalizeAppearance(window.localStorage.getItem(storageKey) ?? 'dark')
 }
 
 export function resolveAppearance(

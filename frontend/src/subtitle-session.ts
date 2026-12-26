@@ -64,7 +64,7 @@ function createReferenceAudioTrack(
     label: referenceAudio.label,
     kind: 'audio',
     acceptsItemKinds: ['audio'],
-    height: 64,
+    height: 74,
     locked: true,
     data: { role: 'reference-audio' },
     items: [
@@ -72,12 +72,14 @@ function createReferenceAudioTrack(
         id: 'reference-audio-item',
         trackId,
         label: referenceAudio.label,
+        color: '#334761',
         startMs: 0,
         durationMs: Math.max(referenceVideoDurationMs, 1),
         kind: 'audio',
         locked: true,
         data: {
           mediaType: 'audio' as const,
+          color: '#82d9e8',
           waveform: referenceAudio.waveform,
           channels: referenceAudio.channels,
           sampleRate: referenceAudio.sampleRate,
@@ -117,7 +119,7 @@ export function buildSubtitleSession(
       label: trackLabel,
       kind: 'text',
       acceptsItemKinds: ['text', 'subtitle', 'caption'],
-      height: 72,
+      height: 50,
       data: {
         exportLabel: asset.label,
         speakers,

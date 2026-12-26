@@ -90,5 +90,24 @@ describe('subtitle editor session controller', () => {
     expect(next.document.tracks[1]).toBe(subtitleTrack)
     expect(next.selection).toBe(state.selection)
     expect(next.history).toBe(state.history)
+
+    const undo = reduceSubtitleEditorSession(next, {
+      type: 'document-changed',
+      document: state.document,
+    })
+    expect(undo.document.tracks[0]).toBe(next.document.tracks[0])
+    expect(undo.document.tracks[1]).toBe(subtitleTrack)
   })
+})
+
+it('appends a generated translation to the live edit without moving the playhead', () => {
+  const active = buildSubtitleSession(9000, [subtitleAsset('edited', 4200)])
+  active.document.currentTimeMs = 3210
+  const next = reduceSubtitleEditorSession(
+    { ...createSubtitleEditorSessionInitialState(), ...active },
+    { type: 'merge-session', session: buildSubtitleSession(9000, [subtitleAsset('de', 4300)]) },
+  )
+  expect(next.document.tracks.map(track => track.label)).toEqual(['EDITED', 'DE'])
+  expect(next.document.currentTimeMs).toBe(3210)
+  expect(next.assets).toHaveLength(2)
 })

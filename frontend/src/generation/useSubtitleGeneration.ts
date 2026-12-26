@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { AppMessages } from '../localization'
+import { getPreferredLocale, type AppMessages } from '../localization'
 import type { SubtitleAsset } from '../subtitle-session'
 import type { LoadedVideo } from '../video-load'
 import {
@@ -154,10 +154,10 @@ export function buildGeneratedSubtitleAssets(
 ): SubtitleAsset[] {
   const tracks = [
     job.sourceTrack
-      ? { track: job.sourceTrack, label: messages.sourceTrack, color: '#2fbf71' }
+      ? { track: job.sourceTrack, label: messages.sourceTrack, color: '#167c78' }
       : undefined,
     job.translationTrack
-      ? { track: job.translationTrack, label: messages.translationTrack, color: '#c084fc' }
+      ? { track: job.translationTrack, label: messages.translationTrack, color: '#8055bb' }
       : undefined,
   ].filter(
     (entry): entry is { track: GeneratedTrack; label: string; color: string } => Boolean(entry),
@@ -197,8 +197,9 @@ export function useSubtitleGeneration({
 }: UseSubtitleGenerationOptions) {
   const controller = useMemo(() => createSubtitleGenerationController(), [])
   const previousVideoIdRef = useRef(video?.id)
-  const [sourceLanguage, setSourceLanguage] = useState('')
+  const [sourceLanguage, setSourceLanguage] = useState<string>(() => getPreferredLocale())
   const [targetLanguage, setTargetLanguage] = useState('')
+  const [draft, setDraft] = useState(false)
   const [diarize, setDiarize] = useState(false)
   const [status, setStatus] = useState<GenerationStatus>({ videoId: video?.id, isGenerating: false })
 
@@ -215,7 +216,7 @@ export function useSubtitleGeneration({
     const videoId = video.id
     await controller.generate(
       {
-        video,
+        video, draft,
         sourceLanguage: sourceLanguage || undefined,
         targetLanguage: targetLanguage || undefined,
         diarize,
@@ -230,12 +231,14 @@ export function useSubtitleGeneration({
         },
         onCompleted: (job) => {
           const assets = buildGeneratedSubtitleAssets(job, referenceVideoDurationMs, messages)
-          if (assets.length > 0) { onCompletedAssets(assets) }
+          if (assets.some(asset => asset.data?.cues?.length)) { onCompletedAssets(assets) }
+          else { setStatus({ videoId, isGenerating: false, message: messages.emptyResult }) }
         },
       },
     )
   }, [
     controller,
+    draft,
     diarize,
     messages,
     onCompletedAssets,
@@ -247,14 +250,18 @@ export function useSubtitleGeneration({
 
   const updateSourceLanguage = useCallback((language: string) => {
     setSourceLanguage(language)
-    if (!language) { setTargetLanguage('') }
+    setTargetLanguage(target => !language || language === target ? '' : target)
   }, [])
 
   const isCurrentVideo = status.videoId === video?.id
   return {
-    sourceLanguage, targetLanguage, diarize,
+    sourceLanguage, targetLanguage, diarize, draft, setDraft,
     isGenerating: isCurrentVideo ? status.isGenerating : false,
     generationMessage: isCurrentVideo ? status.message : undefined,
+    cancel: () => {
+      controller.cancel()
+      setStatus({ videoId: video?.id, isGenerating: false, message: messages.jobPhases.cancelled })
+    },
     setSourceLanguage: updateSourceLanguage, setTargetLanguage, setDiarize, generate,
   }
 }
