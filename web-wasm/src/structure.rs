@@ -141,8 +141,16 @@ fn apply_split(
         utf16_offset_to_byte(&original.raw_text, text_offset_utf16).ok_or_else(|| {
             "Split text offset does not land on a UTF-16 character boundary.".to_string()
         })?;
-    let left_raw = original.raw_text[..split_byte].to_string();
-    let right_raw = original.raw_text[split_byte..].to_string();
+    let (left, right) = original.raw_text.split_at(split_byte);
+    // SRT and WebVTT trim each block on parse. Replace a word separator
+    // at the cursor with the new cue boundary before validating the round trip.
+    let (left_raw, right_raw) = match format {
+        DocumentFormat::Srt | DocumentFormat::WebVtt => (
+            left.trim_end_matches([' ', '\t']).to_string(),
+            right.trim_start_matches([' ', '\t']).to_string(),
+        ),
+        _ => (left.to_string(), right.to_string()),
+    };
     if left_raw.trim().is_empty() || right_raw.trim().is_empty() {
         return Err("Split text must leave non-empty text on both sides of the cursor.".into());
     }
@@ -372,6 +380,21 @@ mod tests {
         assert!(output.contains("1\n00:00:01,000"));
         assert!(output.contains("2\n00:00:02,000"));
         assert!(output.contains("3\n00:00:04,000"));
+    }
+
+    #[test]
+    fn split_replaces_a_word_separator_with_the_cue_boundary() {
+        for source in [
+            "1\n00:00:00,000 --> 00:00:02,000\nHello world\n",
+            "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello world\n",
+        ] {
+            for cursor in [5, 6] {
+                let content = apply_split(source.as_bytes(), 0, 1000, cursor).unwrap();
+                let parsed = parse_document(content.as_bytes());
+                assert_eq!(parsed.cues[0].raw_text, "Hello");
+                assert_eq!(parsed.cues[1].raw_text, "world");
+            }
+        }
     }
 
     #[test]
