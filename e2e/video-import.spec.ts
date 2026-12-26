@@ -397,3 +397,67 @@ test('configures one transcription with two translations and corrects speaker la
   await select('Track').selectOption({ index: 0 })
   await expect(select('Speaker').first()).toHaveValue('speaker_0')
 })
+
+test('keeps short cues compact, wraps long edits, and preserves cue numbers during search', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1660, height: 990 })
+  await page.route('**/api/video-loads', (route) => route.fulfill({ json: loadedVideo }))
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.goto('/')
+  await loadVideoByPath(page, fixturePath)
+  const picking = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import subtitles', exact: true }).click()
+  const picker = await picking
+  await picker.setFiles({
+    name: 'lines.srt',
+    mimeType: 'application/x-subrip',
+    buffer: Buffer.from(
+      '1\n00:00:00,000 --> 00:00:00,500\nFirst\n\n2\n00:00:00,500 --> 00:00:01,000\nSecond\n',
+    ),
+  })
+  const panel = page.getByRole('complementary', { name: 'Subtitles' })
+  const rows = panel.getByRole('article')
+  await expect(rows).toHaveCount(2)
+  const divider = page.getByRole('separator', { name: 'Subtitles' })
+  const bounds = await divider.boundingBox()
+  if (!bounds) throw new Error('Missing panel divider')
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(450, bounds.y + 40, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(1100)
+
+  const speaker = panel.getByRole('combobox', { name: 'Speaker', exact: true })
+  await expect(speaker).toHaveCount(0)
+  const index = panel.getByRole('button', { name: 'Speaker index' })
+  await index.click()
+  await speaker.first().fill('Alex')
+  await speaker.first().press('Enter')
+  await index.click()
+  await expect(speaker.first()).toHaveValue('Alex')
+  const rowHeight = () => rows.first().evaluate((row) => row.getBoundingClientRect().height)
+  expect(await rowHeight()).toBeLessThanOrEqual(36)
+  const second = rows.last()
+  const remove = second.getByRole('button', { name: 'Delete cue' })
+  await page.mouse.move(5, 5)
+  await expect(remove).toHaveCSS('opacity', '0')
+  await second.hover()
+  await expect(remove).toHaveCSS('opacity', '1')
+  const find = panel.getByRole('searchbox')
+  await find.fill('second')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first().getByRole('button', { name: 'Jump to cue' })).toHaveText('2')
+  await find.clear()
+  const text = rows.first().getByRole('textbox', { name: 'Subtitle text' })
+  await text.fill('First line\nSecond line\nThird line')
+  expect(await rowHeight()).toBeGreaterThan(54)
+  await page.setViewportSize({ width: 375, height: 844 })
+  await text.fill('A longer line that wraps into several lines on a phone. '.repeat(3))
+  await expect
+    .poll(() => text.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeLessThanOrEqual(1)
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await text.fill('Short')
+  expect(await rowHeight()).toBeLessThanOrEqual(58)
+})
