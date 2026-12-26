@@ -28,6 +28,10 @@ jobs:
           echo "LOCKFILE_SNAPSHOT_BEGIN"
           cat bun.lock
           echo "LOCKFILE_SNAPSHOT_END"
+      - name: Install FFmpeg for local media import tests
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@394f23fe96e9d7efe9a8dc5acf9cdca42acaf77b
+        with:
+          packages: ffmpeg
       - name: Check application
         run: bun run check
       - name: Verify Cargo lockfile is current

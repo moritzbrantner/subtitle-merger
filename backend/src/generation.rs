@@ -53,7 +53,7 @@ fn completion_message(base: &str, alignment_warning: Option<&str>) -> String {
 pub struct GenerationState {
     inner: Arc<Mutex<Inner>>,
     cache_dir: PathBuf,
-    max_upload_bytes: u64,
+    pub(crate) max_upload_bytes: u64,
     model_cache_only: bool,
     events: Arc<Mutex<HashMap<String, broadcast::Sender<Job>>>>,
 }
@@ -244,14 +244,21 @@ pub async fn preflight(State(app): State<AppState>) -> Json<PreflightResponse> {
     })
 }
 
-fn registered_video_path(app: &AppState, id: &str) -> Result<PathBuf, AppError> {
+fn registered_media(app: &AppState, id: &str) -> Result<crate::RegisteredFile, AppError> {
     let file = app.get_file(id)?;
     if file.kind != RegisteredFileKind::Video {
         return Err(AppError::bad_request(
             "mediaId must identify an opened reference video",
         ));
     }
-    Ok(file.path)
+    Ok(file)
+}
+
+#[derive(Clone, Copy, Default)]
+enum Quality {
+    #[default]
+    Balanced,
+    Draft,
 }
 
 pub async fn create_job(
@@ -265,6 +272,7 @@ pub async fn create_job(
     let mut video = None;
     let mut source_language = None;
     let mut target_language = None;
+    let mut quality = Quality::default();
     let mut diarize = false;
     while let Some(field) = multipart
         .next_field()
@@ -304,6 +312,13 @@ pub async fn create_job(
                         .map_err(|_| AppError::bad_request("invalid target language"))?,
                 )
             }
+            Some("qualityProfile") => {
+                quality = match field.text().await.as_deref() {
+                    Ok("balanced") => Quality::Balanced,
+                    Ok("draft") => Quality::Draft,
+                    _ => return Err(AppError::bad_request("Unknown transcription quality.")),
+                };
+            }
             Some("diarize") => diarize = field.text().await.unwrap_or_default() == "true",
             Some("video") => {
                 filename = field.file_name().map(ToOwned::to_owned);
@@ -329,7 +344,7 @@ pub async fn create_job(
     let session_id = session_id.ok_or_else(|| AppError::bad_request("sessionId is required"))?;
     let registered_path = media_id
         .as_deref()
-        .map(|id| registered_video_path(&app, id))
+        .map(|id| registered_media(&app, id))
         .transpose()?;
     if registered_path.is_none() && video.is_none() {
         return Err(AppError::bad_request("mediaId or video is required"));
@@ -350,8 +365,10 @@ pub async fn create_job(
         .ok_or_else(|| AppError::not_found("subtitle session not found"))?;
     // The local editor sends an opaque registered media ID. No complete browser-side
     // copy or re-upload is necessary, and ordinary videos do not hit Multipart's limit.
-    let video_path = if let Some(path) = registered_path {
-        path
+    let mut workspace_guard = None;
+    let video_path = if let Some(file) = registered_path {
+        workspace_guard = file.workspace;
+        file.path
     } else {
         let safe_name = filename
             .unwrap_or_else(|| "video.mp4".to_string())
@@ -383,10 +400,12 @@ pub async fn create_job(
     drop(inner);
     let cache_dir = state.cache_dir.clone();
     tokio::task::spawn_blocking(move || {
+        let _keep_media_alive = workspace_guard;
         run_native_job(
             state,
             id,
             video_path,
+            quality,
             source_language,
             target_language,
             cancellation,
@@ -481,6 +500,7 @@ fn native_config(
     video_path: PathBuf,
     cache_dir: PathBuf,
     language: Option<String>,
+    quality: Quality,
     model_cache_only: bool,
 ) -> NativeWhisperxConfig {
     let mut config = NativeWhisperxConfig {
@@ -497,6 +517,10 @@ fn native_config(
     config.asr.model_dir = Some(cache_dir.clone());
     config.asr.model_cache_only = model_cache_only;
     config.asr.language = language;
+    if matches!(quality, Quality::Draft) {
+        config.asr.model_id = "tiny".into();
+        config.alignment.enabled = false;
+    }
     config.alignment.model_dir = Some(cache_dir);
     config.alignment.model_cache_only = model_cache_only;
     config.diarization.enabled = false;
@@ -511,6 +535,7 @@ fn run_native_job(
     state: GenerationState,
     job_id: String,
     video_path: PathBuf,
+    quality: Quality,
     source_language: Option<String>,
     target_language: Option<String>,
     cancellation: CancellationHandle,
@@ -522,6 +547,7 @@ fn run_native_job(
         video_path.clone(),
         cache_dir.clone(),
         source_language.clone(),
+        quality,
         model_cache_only,
     );
     let mut observer = SseObserver {
@@ -555,6 +581,7 @@ fn run_native_job(
                     video_path.clone(),
                     cache_dir.clone(),
                     source_language.clone(),
+                    quality,
                     model_cache_only,
                 );
                 fallback.alignment.enabled = false;
@@ -795,7 +822,13 @@ mod tests {
     #[test]
     fn first_use_config_allows_downloads_and_shares_the_application_cache() {
         let root = PathBuf::from("unused-test-cache");
-        let config = native_config("video.mp4".into(), root.clone(), None, false);
+        let config = native_config(
+            "video.mp4".into(),
+            root.clone(),
+            None,
+            Quality::Balanced,
+            false,
+        );
         assert_eq!(config.asr.model_dir.as_ref(), Some(&root));
         assert_eq!(config.alignment.model_dir.as_ref(), Some(&root));
         assert!(!config.asr.model_cache_only);
@@ -812,9 +845,29 @@ mod tests {
     }
 
     #[test]
+    fn draft_uses_the_multilingual_tiny_model_without_forced_alignment() {
+        let config = native_config(
+            "audio.wav".into(),
+            "cache".into(),
+            Some("en".into()),
+            Quality::Draft,
+            false,
+        );
+        assert_eq!(config.asr.model_id, "tiny");
+        assert!(!config.alignment.enabled);
+        assert!(native_whisperx::build_transcription_request(&config).is_ok());
+    }
+
+    #[test]
     fn cache_only_policy_applies_to_asr_alignment_and_translation() {
         let root = PathBuf::from("existing-model-cache");
-        let config = native_config("video.mp4".into(), root.clone(), None, true);
+        let config = native_config(
+            "video.mp4".into(),
+            root.clone(),
+            None,
+            Quality::Balanced,
+            true,
+        );
         let translation = translation_config(root, true);
         assert!(config.asr.model_cache_only);
         assert!(config.alignment.model_cache_only);
@@ -845,7 +898,13 @@ mod tests {
 
     #[test]
     fn native_output_config_does_not_write_files_and_empty_formats_reproduce_the_old_failure() {
-        let mut config = native_config("video.mp4".into(), "unused-test-cache".into(), None, false);
+        let mut config = native_config(
+            "video.mp4".into(),
+            "unused-test-cache".into(),
+            None,
+            Quality::Balanced,
+            false,
+        );
         let response = TranscriptionPipelineResponse {
             accepted: true,
             operation: "transcribe".into(),
@@ -928,6 +987,7 @@ mod tests {
         let app = AppState::new();
         let id = app
             .register_file(crate::RegisteredFile {
+                workspace: None,
                 path: "movie.mp4".into(),
                 mime_type: "video/mp4".into(),
                 kind: RegisteredFileKind::Video,
@@ -935,19 +995,20 @@ mod tests {
             .ok()
             .unwrap();
         assert_eq!(
-            registered_video_path(&app, &id).ok().unwrap(),
+            registered_media(&app, &id).ok().unwrap().path,
             PathBuf::from("movie.mp4")
         );
-        assert!(registered_video_path(&app, "/etc/passwd").is_err());
+        assert!(registered_media(&app, "/etc/passwd").is_err());
         let subtitle = app
             .register_file(crate::RegisteredFile {
+                workspace: None,
                 path: "captions.srt".into(),
                 mime_type: "text/plain".into(),
                 kind: RegisteredFileKind::Subtitle,
             })
             .ok()
             .unwrap();
-        assert!(registered_video_path(&app, &subtitle).is_err());
+        assert!(registered_media(&app, &subtitle).is_err());
     }
 
     #[test]

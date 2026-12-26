@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+tempfile = "=3.27.0"
 axum = { version = "0.8", features = ["multipart"] }
 async-stream = "0.3"
 dirs = "6"
@@ -12,9 +13,9 @@ native-whisperx = { git = "https://github.com/moritzbrantner/native-whisperx", r
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "fs", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "fs", "io-util", "process", "time"] }
 tokio-util = { version = "0.7", features = ["io"] }
-tower-http = { version = "0.7.0", features = ["cors", "trace"] }
+tower-http = { version = "0.7.0", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
@@ -22,5 +23,4 @@ uuid = { version = "1", features = ["v4"] }
 [dev-dependencies]
 http-body-util = "=0.1.5"
 serde_json = "=1.0.157"
-tempfile = "=3.27.0"
 tower = { version = "=0.5.3", features = ["util"] }
