@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 
 test('Chromium exposes the worker-safe WebCodecs audio boundary used by browser generation', async ({ page }) => {
-  await page.goto('about:blank')
+  // WebCodecs needs the editor's secure loopback context.
+  await page.goto('/')
 
   const result = await page.evaluate(async () => {
     if (typeof AudioDecoder !== 'function' || typeof EncodedAudioChunk !== 'function') {

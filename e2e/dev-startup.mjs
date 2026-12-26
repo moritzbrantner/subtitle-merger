@@ -57,7 +57,7 @@ try {
   await page.goto(url)
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: 'File', exact: true }).click()
-  await expect(page.getByRole('menuitem', { name: 'Open video…' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Open by path…' })).toBeVisible()
   if (result.pageErrors.length || result.consoleErrors.length) throw new Error('Editor startup emitted browser errors')
   result.status = 'passed'
 } catch (error) {

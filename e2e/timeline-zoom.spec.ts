@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
+
+import { expect, test } from '@playwright/test'
+
 import { loadVideoByPath } from './video-path'
 
 const fixtureFilename = 'long-duration-90m.mp4'
@@ -60,16 +62,20 @@ test('maximum zoom out fits the Reference Video and keeps the zoom control reada
   await loadVideoByPath(page, fixturePath)
   await expect(page.getByTestId('reference-video')).toBeVisible()
 
-  const zoomSlider = page.getByRole('slider')
+  const zoomControl = page.locator('[aria-label="Timeline zoom"]')
+  const zoomSlider = page
+    .getByRole('slider')
+    .and(page.locator('[aria-label="Timeline zoom"], [aria-label="Timeline zoom"] *'))
   await zoomSlider.press('Home')
 
-  const sliderBox = await zoomSlider.boundingBox()
-  const zoomLabelBox = await page.getByText('Zoom', { exact: true }).boundingBox()
+  const sliderBox = await zoomControl.boundingBox()
+  const zoomLabelBox = await page.getByRole('spinbutton', { name: /Zoom/ }).boundingBox()
 
   expect(sliderBox).not.toBeNull()
   expect(zoomLabelBox).not.toBeNull()
   expect(sliderBox?.width).toBeGreaterThanOrEqual(80)
-  expect(sliderBox?.x).toBeGreaterThanOrEqual((zoomLabelBox?.x ?? 0) + (zoomLabelBox?.width ?? 0) + 8)
+  expect(zoomLabelBox?.width).toBeGreaterThanOrEqual(64)
+  expect(zoomLabelBox!.y + zoomLabelBox!.height).toBeLessThanOrEqual(sliderBox!.y)
 
   await expect(zoomSlider).toHaveAttribute('aria-valuenow', /^0\./)
   const editorMetrics = await page.locator("[data-slot='timeline-editor']").evaluate((editor) => {

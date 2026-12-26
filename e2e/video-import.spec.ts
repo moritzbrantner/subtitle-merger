@@ -1,5 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+
+import { expect, test } from '@playwright/test'
+
 import { routeRangeMedia } from './range-media'
 import { loadVideoByPath, openVideoPathDialog } from './video-path'
 
@@ -22,14 +25,16 @@ const loadedVideo = {
 // These shell tests mock the local API and must not fall through to a missing
 // native backend when the generation panel checks first-use capabilities.
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/generation-preflight', (route) => route.fulfill({
-    json: {
-      ready: true,
-      cacheDir: '/test-model-cache',
-      modelDownloadsAutomatic: true,
-      diarizationAvailable: false,
-    },
-  }))
+  await page.route('**/api/generation-preflight', (route) =>
+    route.fulfill({
+      json: {
+        ready: true,
+        cacheDir: '/test-model-cache',
+        modelDownloadsAutomatic: true,
+        diarizationAvailable: false,
+      },
+    }),
+  )
 })
 
 test('opens, validates, and cancels the absolute-path dialog from the keyboard', async ({ page }) => {
@@ -37,7 +42,7 @@ test('opens, validates, and cancels the absolute-path dialog from the keyboard',
 
   const fileButton = page.getByRole('button', { name: 'File', exact: true })
   let dialog = await openVideoPathDialog(page)
-  const pathInput = dialog.getByRole('textbox', { name: 'Absolute video path' })
+  const pathInput = dialog.getByRole('textbox', { name: 'Absolute media path' })
 
   await expect(pathInput).toBeFocused()
   await pathInput.press('Escape')
@@ -45,8 +50,8 @@ test('opens, validates, and cancels the absolute-path dialog from the keyboard',
   await expect(fileButton).toBeFocused()
 
   dialog = await openVideoPathDialog(page)
-  await dialog.getByRole('button', { name: 'Load video' }).click()
-  await expect(dialog.getByRole('alert')).toHaveText('Enter an absolute video path.')
+  await dialog.getByRole('button', { name: 'Load media' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Enter an absolute media path.')
 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
@@ -69,8 +74,8 @@ test('loads a Reference Video by absolute path with an observable loading state'
   await page.goto('/')
 
   const dialog = await openVideoPathDialog(page)
-  await dialog.getByRole('textbox', { name: 'Absolute video path' }).fill(fixturePath)
-  const loadButton = dialog.getByRole('button', { name: 'Load video' })
+  await dialog.getByRole('textbox', { name: 'Absolute media path' }).fill(fixturePath)
+  const loadButton = dialog.getByRole('button', { name: 'Load media' })
   await loadButton.click()
 
   await expect(dialog.getByRole('button', { name: 'Opening…' })).toBeDisabled()
@@ -87,7 +92,8 @@ test('loads a Reference Video by absolute path with an observable loading state'
   await expect(referenceAudioClip).toBeVisible()
   await expect(referenceAudioClip.locator('[data-slot="timeline-media-audio-waveform"]')).toBeVisible()
   await expect(page.locator("[data-slot='timeline-workbench-assets']")).toHaveCount(0)
-  await expect(page.getByRole('status').filter({ hasText: 'No subtitle tracks yet' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Generate subtitles', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Subtitles', exact: true })).toBeDisabled()
 
   expect(
     await referenceVideo.evaluate((video) => ({
@@ -97,21 +103,31 @@ test('loads a Reference Video by absolute path with an observable loading state'
   ).toEqual({ controls: false, loop: false })
 
   await page.getByRole('button', { name: 'Jump to end' }).click()
-  await expect.poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).currentTime)).toBeGreaterThan(1.5)
+  await expect
+    .poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(1.5)
 
   await page.getByRole('button', { name: 'Jump to start' }).click()
-  await expect.poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).currentTime)).toBeLessThan(0.1)
+  await expect
+    .poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).currentTime))
+    .toBeLessThan(0.1)
 
   const shuttleForward = page.getByRole('button', { name: 'Shuttle forward' })
   await shuttleForward.click()
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
-  await expect.poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).paused)).toBe(false)
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect
+    .poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).paused))
+    .toBe(false)
 
   await shuttleForward.click()
-  await expect.poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).playbackRate)).toBe(2)
+  await expect
+    .poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).playbackRate))
+    .toBe(2)
 
-  await page.getByRole('button', { name: 'Pause' }).click()
-  await expect.poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).paused)).toBe(true)
+  await page.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect
+    .poll(() => referenceVideo.evaluate((video) => (video as HTMLVideoElement).paused))
+    .toBe(true)
 
   const loopButton = page.getByRole('button', { name: 'Loop' })
   await loopButton.click()
@@ -119,7 +135,10 @@ test('loads a Reference Video by absolute path with an observable loading state'
   expect(await referenceVideo.evaluate((video) => (video as HTMLVideoElement).loop)).toBe(false)
 })
 
-test('keeps the previous subtitle session when a later API or metadata load fails', async ({ page }) => {
+test('keeps the previous subtitle session when a later API or metadata load fails', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => dialog.accept())
   const firstPath = '/fixtures/working-video.webm'
   const missingPath = '/fixtures/missing-video.webm'
   const brokenMetadataPath = '/fixtures/broken-metadata.webm'
@@ -193,8 +212,8 @@ test('keeps the previous subtitle session when a later API or metadata load fail
   await expect(englishTrack).toBeVisible()
 
   let dialog = await openVideoPathDialog(page)
-  await dialog.getByRole('textbox', { name: 'Absolute video path' }).fill(missingPath)
-  await dialog.getByRole('button', { name: 'Load video' }).click()
+  await dialog.getByRole('textbox', { name: 'Absolute media path' }).fill(missingPath)
+  await dialog.getByRole('button', { name: 'Load media' }).click()
 
   await expect(dialog.getByRole('alert')).toHaveText('Video path does not exist.')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -203,12 +222,68 @@ test('keeps the previous subtitle session when a later API or metadata load fail
   await expect(englishTrack).toBeVisible()
 
   dialog = await openVideoPathDialog(page)
-  await dialog.getByRole('textbox', { name: 'Absolute video path' }).fill(brokenMetadataPath)
-  await dialog.getByRole('button', { name: 'Load video' }).click()
+  await dialog.getByRole('textbox', { name: 'Absolute media path' }).fill(brokenMetadataPath)
+  await dialog.getByRole('button', { name: 'Load media' }).click()
 
-  await expect(dialog.getByRole('alert')).toHaveText('Could not load this video.')
+  await expect(dialog.getByRole('alert')).toHaveText('Could not load this media.')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('heading', { name: fixtureFilename })).toBeVisible()
   await expect(englishTrack).toBeVisible()
+})
+
+test('drop, step one frame, mark and undo a manual cue, then export its exact timing', async ({
+  page,
+}) => {
+  const bytes = await readFile(fixturePath)
+  await page.route('**/api/media-imports?*', async (route) => {
+    expect(new URL(route.request().url()).searchParams.get('filename')).toBe('Scene 1.webm')
+    expect(route.request().postDataBuffer()?.equals(bytes)).toBe(true)
+    await route.fulfill({
+      json: {
+        ...loadedVideo,
+        video: { ...loadedVideo.video, filename: 'Scene 1.webm', frameRate: 24 },
+      },
+    })
+  })
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.goto('/')
+  const dataTransfer = await page.evaluateHandle((data) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([new Uint8Array(data)], 'Scene 1.webm', { type: 'video/webm' }))
+    return transfer
+  }, Array.from(bytes))
+  await page.getByRole('main').dispatchEvent('drop', { dataTransfer })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(button('Generate subtitles')).toBeEnabled()
+  const panel = page.getByRole('complementary', { name: 'Subtitles' })
+  const before = (await panel.boundingBox())!.width
+  await page.getByRole('separator', { name: 'Subtitles', exact: true }).press('ArrowLeft')
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(before)
+  await button('Start manually').click()
+  await page.getByRole('textbox', { name: 'Subtitle text' }).fill('Scene one')
+  const position = page.getByRole('textbox', { name: 'Playback position' })
+  await position.fill('00:00.500')
+  await position.press('Enter')
+  await button('Step forward').click()
+  await expect(position).toHaveValue('00:00.542')
+  await button('Set start at playhead').click()
+  const start = page.getByRole('textbox', { name: 'Start time' })
+  await expect(start).toHaveValue('00:00.542')
+  await button('Undo').click()
+  await expect(start).toHaveValue('00:00.000')
+  await button('Redo').click()
+  await expect(start).toHaveValue('00:00.542')
+  const end = page.getByRole('textbox', { name: 'End time' })
+  await end.fill('00:00.111')
+  await end.press('Enter')
+  await expect(end).toHaveAttribute('aria-invalid', 'true')
+  await end.fill('00:01.754')
+  await end.press('Enter')
+  await button('Export').click()
+  const pending = page.waitForEvent('download')
+  await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click()
+  expect(await readFile(await (await pending).path(), 'utf8')).toContain(
+    '00:00:00,542 --> 00:00:01,754\nScene one',
+  )
 })
