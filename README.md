@@ -1,6 +1,6 @@
-# Subtitle Merger
+# Subtitle Editor
 
-Rust backend and React + TypeScript editor for loading video/subtitle siblings, generating subtitles with Native WhisperX, editing them on a timeline, and exporting the edited result. The repository also ships a static Next.js GitHub Pages surface that keeps selected media browser-local, uses Rust compiled to WebAssembly for subtitle parsing and embedded-track extraction, and can generate a timed source subtitle track with the same reusable WebGPU transcription capability consumed by Native WhisperX's browser surface.
+Edit subtitles against a local audio or video recording, generate and translate timed speech, and export the selected track. The local application uses Rust, React and Native WhisperX. The separate [static browser site](#static-browser-site) uses WebAssembly and WebGPU.
 
 ## Start the local application
 
@@ -12,13 +12,26 @@ bun start
 
 This installs the pinned frontend dependencies, reuses working FFmpeg/ffprobe from PATH or downloads an app-local pair, builds/starts the backend, waits for its health endpoint, and opens the editor. Both processes stop together on Ctrl+C or a startup failure. No administrator access, Python environment, model CLI, account token, or manual model download is required for the standard transcription/translation workflow. This is a source launcher, not a packaged application: Rust and native build prerequisites still need to be installed once.
 
-Open a video, choose the **Spoken language** when it is known, and click **Generate subtitles**. The current native multilingual ASR path does not claim automatic language identification: leaving the source language unspecified keeps the generated track language as `und`, while translation requires an explicit source language. Native WhisperX resolves the models it needs and downloads missing ones automatically: the existing `small` ASR model, the configured alignment model, and only the requested translation language route when translation is selected. Model resolution, downloading and loading appear as distinct status messages. Downloads may be large and require internet access, a writable cache and free disk space. Subsequent runs reuse cached model artifacts; simply opening/editing subtitles does not download AI models.
+### Edit a recording
+
+1. Drop a recording anywhere in the window, use **Choose file** (Ctrl/⌘ O), or choose **Open by path**. The path option also finds matching SRT, WebVTT, ASS and SSA files alongside your media.
+2. Check **Spoken language**. The initial setting follows the editor language. Choose **Translate to** for a second track, then **Generate subtitles**. An unspecified source produces an unlabelled transcript and disables translation. The editor offers English, German, French, Spanish, Italian, Portuguese, Dutch and Polish. Model availability varies by language pair.
+3. You can also **Start manually**, **Import subtitles**, or drop one or more subtitle files onto an open recording. New tracks keep your existing edits. Silent media supports manual editing and import.
+4. Drag either divider or focus it and use the arrow keys. Use the monitor selector to compare all tracks, isolate the selected track, or hide subtitles. Search the cue list and disable **Follow playhead** when inspecting another section.
+5. Edit text and timing directly. Type `mm:ss.sss` or `hh:mm:ss.sss`, press Enter to commit, or Escape to discard. Up and Down nudge by 1 ms, or 100 ms with Shift. Comma and period step backward and forward at the average video frame rate, or by 10 ms without frame-rate data. Variable-rate footage can land between actual frame boundaries. The buttons beside the cue times set its start or end at the playhead.
+6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT or WebVTT. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
+
+### Media and models
+
+MP4, WebM, WAV, MP3, FLAC and M4A with compatible codecs can open directly. For many other formats, including MOV, MKV and AIFF, FFmpeg prepares a local WebM preview first. Large conversions need time and temporary disk space. Support depends on the local FFmpeg build and browser codecs. Protected, damaged or unreadable files can fail. The [local import design](docs/adr/0006-local-media-import.md) describes the format checks and storage lifetime.
+
+Native WhisperX downloads missing models on demand. The default uses the multilingual `small` model with word alignment. **Quick draft** uses `tiny` without alignment for faster review, with a higher risk of missed words or imprecise boundaries. Translation downloads the requested language route. The first run needs internet access and free disk space. Subsequent runs reuse cached models. Manual edits and subtitle import work without AI model downloads.
 
 The model cache defaults to the OS cache directory under `subtitle-merger/models`; the generation panel displays its exact location. Set `SUBTITLE_MODEL_CACHE_DIR` to override it. ASR, alignment and translation use this same root. Downloads and inference remain owned by Native WhisperX; the editor does not implement a second model cache or downloader. `SUBTITLE_MODEL_CACHE_ONLY=1` requires all AI models to resolve from that application cache and disables model downloads, which is useful for offline/cache validation. Failure messages retain the native cause, release the generation controls for retry, and preserve source subtitles if only translation fails. If native forced word alignment reaches the known content-specific `CTC path is impossible` mismatch after ASR succeeds, Subtitle Merger retries the transcription without word alignment instead of discarding the usable transcript; the completed job message makes that degradation visible.
 
-The local editor submits the opened video's opaque media ID when generating. It does not fetch the entire local video into the browser and upload it back to the same backend. The legacy multipart upload API remains available for small external clients; its existing extractor limits are not the large-file path.
+The browser streams each dropped file once to the local backend. The default limit is 20 GiB, configurable with `SUBTITLE_MAX_UPLOAD_BYTES`. Opening by path avoids this transfer. Playback uses byte ranges and generation uses an opaque media ID. The legacy multipart API remains available for small external clients.
 
-**Speaker identification is not compiled into the current Native WhisperX feature set.** Its checkbox is disabled with an explanation, and the backend rejects unsupported requests before starting a job. The static GitHub Pages app can generate a transcription-only source track through the pinned browser WebGPU adapter also consumed by Native WhisperX. Browser generation has no server, Python, or CPU fallback; use `bun start` for alignment, translation, and the full host-native generation workflow.
+**Speaker identification is not compiled into the current Native WhisperX feature set.** Model details explain availability. The editor only displays the option when the backend supports it. The static GitHub Pages app can generate a transcription-only source track through the pinned browser WebGPU adapter also consumed by Native WhisperX. Browser generation has no server, Python, or CPU fallback; use `bun start` for alignment, translation, and the full host-native generation workflow.
 
 ### Startup options and troubleshooting
 
