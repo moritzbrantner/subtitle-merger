@@ -39,55 +39,73 @@ export function SubtitlePanel({
     ])
     setGeneratingView(false)
   }
+  const tabs = (
+    <div className="panel-tabs">
+      <button
+        aria-label={messages.sourceTrack}
+        title={messages.sourceTrack}
+        aria-pressed={!!track && !generatingView}
+        disabled={!track}
+        onClick={() => setGeneratingView(false)}
+      >
+        <Captions />
+        <span>{messages.sourceTrack}</span>
+      </button>
+      <button
+        aria-pressed={!track || generatingView}
+        title={messages.transcribe}
+        aria-label={messages.transcribe}
+        onClick={() => setGeneratingView(true)}
+      >
+        <Sparkles />
+        <span>{messages.transcribe}</span>
+      </button>
+    </div>
+  )
   return (
     <aside className="editor-sidebar" aria-label={messages.sourceTrack}>
-      <div className="panel-tabs">
-        <button
-          aria-pressed={!!track && !generatingView}
-          disabled={!track}
-          onClick={() => setGeneratingView(false)}
-        >
-          <Captions />
-          {messages.sourceTrack}
-        </button>
-        <button
-          aria-pressed={!track || generatingView}
-          aria-label={messages.transcribe}
-          onClick={() => setGeneratingView(true)}
-        >
-          <Sparkles />
-          {messages.transcribe}
-        </button>
-      </div>
       {generatingView || !track ? (
-        <div className="panel-body">
-          {hasAudio ? (
-            <GenerationPanel
-              messages={messages}
-              locale={locale}
-              settings={generation.settings}
-              onChange={generation.setSettings}
-              isGenerating={generation.isGenerating}
-              generationMessage={generation.generationMessage}
-              onCancel={generation.cancel}
-              onGenerate={() => void generation.generate()}
-            />
-          ) : (
-            <p role="status">{messages.noAudio}</p>
-          )}
-          <div className="manual-actions">
-            <button className="secondary" onClick={onImport}>
-              <FileUp />
-              {messages.importText}
-            </button>
-            <button className="secondary" onClick={createTrack}>
-              <FilePlus2 />
-              {messages.newTrack}
-            </button>
-          </div>
-        </div>
-      ) : (
         <>
+          {tabs}
+          <div className="panel-body">
+            {hasAudio ? (
+              <GenerationPanel
+                messages={messages}
+                locale={locale}
+                settings={generation.settings}
+                onChange={generation.setSettings}
+                isGenerating={generation.isGenerating}
+                generationMessage={generation.generationMessage}
+                onCancel={generation.cancel}
+                onGenerate={() => void generation.generate()}
+              />
+            ) : (
+              <p role="status">{messages.noAudio}</p>
+            )}
+            <div className="manual-actions">
+              <button className="secondary" onClick={onImport}>
+                <FileUp />
+                {messages.importText}
+              </button>
+              <button className="secondary" onClick={createTrack}>
+                <FilePlus2 />
+                {messages.newTrack}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <CueEditor
+          key={track.id}
+          track={track}
+          messages={messages}
+          duration={document.durationMs ?? duration}
+          time={time}
+          edit={editor.edit}
+          changeSpeaker={editor.changeSpeaker}
+          seek={editor.setCurrentTimeMs}
+        >
+          {tabs}
           <div className="track-actions">
             <select
               aria-label={messages.track}
@@ -104,7 +122,7 @@ export function SubtitlePanel({
             >
               {tracks.map((entry) => (
                 <option value={entry.id} key={entry.id}>
-                  {entry.label}
+                  {typeof entry.data?.exportLabel === 'string' ? entry.data.exportLabel : entry.label}
                 </option>
               ))}
             </select>
@@ -115,17 +133,7 @@ export function SubtitlePanel({
               <FilePlus2 />
             </button>
           </div>
-          <CueEditor
-            key={track.id}
-            track={track}
-            messages={messages}
-            duration={document.durationMs ?? duration}
-            time={time}
-            edit={editor.edit}
-            changeSpeaker={editor.changeSpeaker}
-            seek={editor.setCurrentTimeMs}
-          />
-        </>
+        </CueEditor>
       )}
     </aside>
   )
