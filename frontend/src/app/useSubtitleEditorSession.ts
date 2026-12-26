@@ -1,14 +1,17 @@
 import {
   applyTimelineEditorCommandWithHistory,
   createTimelineEditorHistory,
+  undoTimelineEditorHistory,
+  redoTimelineEditorHistory,
   type TimelineEditorClipboard,
   type TimelineEditorHistory,
   type TimelineEditorSelection,
   type TimelineEditorViewport,
   type TimelineWorkbenchTransportState,
 } from '@moritzbrantner/timeline-editor'
-import { useCallback, useMemo, useReducer } from 'react'
+import { useCallback, useMemo, useReducer, useEffect } from 'react'
 
+import { historyShortcut, type HistoryDirection } from '../../../shared/editor-shortcuts'
 import type { ReferenceVideoAudio } from '../reference-video-audio'
 import {
   attachReferenceAudio,
@@ -32,6 +35,7 @@ type SubtitleEditorSessionState = {
   viewport: TimelineEditorViewport
   clipboard: TimelineEditorClipboard<TimelineItemData> | undefined
   history: EditorHistory
+  typingGroup?: string
   assets: SubtitleAsset[]
   transportState: TimelineWorkbenchTransportState
 }
@@ -45,7 +49,8 @@ type SubtitleEditorSessionAction =
       referenceAudio: ReferenceVideoAudio
     }
   | { type: 'speaker'; change: SpeakerEdit }
-  | { type: 'edit'; command: CueCommand }
+  | { type: 'edit'; command: CueCommand; typingGroup?: string }
+  | { type: 'restore'; direction: HistoryDirection }
   | { type: 'set-current-time'; currentTimeMs: number }
   | { type: 'document-changed'; document: SubtitleDocument }
   | { type: 'selection-changed'; selection: TimelineEditorSelection }
@@ -105,12 +110,22 @@ function recordEdit(
     ...state,
     document,
     selection,
+    typingGroup: undefined,
     history: boundedHistory({
       ...state.history,
       undoStack: [...state.history.undoStack, transaction],
       redoStack: [],
     } as EditorHistory),
   }
+}
+
+function restoreDocument(current: SubtitleDocument, incoming: SubtitleDocument) {
+  const next = syncSpeakerLabels(current, incoming)
+  const audio = current.tracks.find((track) => track.id === 'reference-audio')
+  if (audio && !next.tracks.some((track) => track.id === audio.id)) {
+    return { ...next, tracks: [audio, ...next.tracks] }
+  }
+  return next
 }
 
 export function reduceSubtitleEditorSession(
@@ -126,9 +141,24 @@ export function reduceSubtitleEditorSession(
         selection: action.session.selection,
         viewport: { pixelsPerSecond: 80 },
         clipboard: undefined,
+        typingGroup: undefined,
         history: createEditorHistory(),
         transportState: defaultTransportState,
       }
+    case 'restore': {
+      const result =
+        action.direction === 'undo'
+          ? undoTimelineEditorHistory(state.history)
+          : redoTimelineEditorHistory(state.history)
+      if (!result.document) return state
+      return {
+        ...state,
+        document: restoreDocument(state.document, result.document),
+        selection: result.selection ?? state.selection,
+        history: result.history,
+        typingGroup: undefined,
+      }
+    }
     case 'speaker':
       return recordEdit(state, editSpeaker(state.document, action.change), 'Edit speaker')
     case 'edit': {
@@ -138,17 +168,36 @@ export function reduceSubtitleEditorSession(
         state.history,
         action.command,
       )
+      if (!result.changed) return state
+      // Extend the current typing transaction even though every key updates the monitor.
+      const last = state.history.undoStack.at(-1)
+      const document = syncSpeakerLabels(state.document, result.document)
+      const history =
+        action.typingGroup && action.typingGroup === state.typingGroup && last
+          ? ({
+              ...state.history,
+              undoStack: [
+                ...state.history.undoStack.slice(0, -1),
+                { ...last, after: document, selectionAfter: result.selection },
+              ],
+              redoStack: [],
+            } as EditorHistory)
+          : result.history
       return {
         ...state,
-        document: syncSpeakerLabels(state.document, result.document),
+        document,
         selection: result.selection,
-        history: boundedHistory(result.history),
+        typingGroup: action.typingGroup,
+        history: boundedHistory(history),
       }
     }
     case 'merge-session': {
       const { session } = action
       if (!state.document.tracks.length && !state.document.currentTimeMs) {
-        return { ...state, ...session }
+        return {
+          ...recordEdit(state, session.document, 'Add subtitles', session.selection),
+          assets: session.assets,
+        }
       }
       const document = {
         ...state.document,
@@ -175,15 +224,8 @@ export function reduceSubtitleEditorSession(
         document: { ...state.document, currentTimeMs: action.currentTimeMs },
         transportState: { ...state.transportState, status: 'paused' },
       }
-    case 'document-changed': {
-      // A late waveform must survive undo to a snapshot taken while audio was decoding.
-      const audio = state.document.tracks.find((track) => track.id === 'reference-audio')
-      const next = syncSpeakerLabels(state.document, action.document)
-      if (audio && !next.tracks.some((track) => track.id === audio.id)) {
-        return { ...state, document: { ...next, tracks: [audio, ...next.tracks] } }
-      }
-      return { ...state, document: next }
-    }
+    case 'document-changed':
+      return { ...state, document: restoreDocument(state.document, action.document) }
     case 'selection-changed':
       return { ...state, selection: action.selection }
     case 'viewport-changed':
@@ -191,7 +233,7 @@ export function reduceSubtitleEditorSession(
     case 'clipboard-changed':
       return { ...state, clipboard: action.clipboard }
     case 'history-changed':
-      return { ...state, history: boundedHistory(action.history) }
+      return { ...state, history: boundedHistory(action.history), typingGroup: undefined }
     case 'transport-changed':
       return { ...state, transportState: action.transportState }
   }
@@ -203,7 +245,23 @@ export function useSubtitleEditorSession() {
     undefined,
     createSubtitleEditorSessionInitialState,
   )
-  const edit = useCallback((command: CueCommand) => dispatch({ type: 'edit', command }), [])
+  const edit = useCallback(
+    (command: CueCommand, typingGroup?: string) => dispatch({ type: 'edit', command, typingGroup }),
+    [],
+  )
+
+  useEffect(() => {
+    function handleHistory(event: KeyboardEvent) {
+      const direction = historyShortcut(event)
+      if (!direction) return
+      event.preventDefault()
+      // The workbench also binds these keys. Handle each gesture only once.
+      event.stopPropagation()
+      dispatch({ type: 'restore', direction })
+    }
+    window.addEventListener('keydown', handleHistory, true)
+    return () => window.removeEventListener('keydown', handleHistory, true)
+  }, [])
 
   const replaceSession = useCallback((referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
     dispatch({

@@ -1,75 +1,51 @@
+import type { Track } from "./types";
+
 const MAX_HISTORY_ENTRIES = 20;
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024;
 
+// Track objects, parsed cues and source bytes are immutable. Shared buffers count once.
 export type DocumentHistory = {
-  undo: Uint8Array[];
-  redo: Uint8Array[];
+  tracks: Track[];
+  undo: Track[][];
+  redo: Track[][];
 };
 
-function trimHistory(entries: Uint8Array[]): Uint8Array[] {
-  let start = entries.length;
+export function createHistory(tracks: Track[] = []): DocumentHistory {
+  return { tracks, undo: [], redo: [] };
+}
+
+function push(stack: Track[][], current: Track[]) {
+  const entries = [...stack, current].slice(-MAX_HISTORY_ENTRIES);
+  const seen = new Set<Uint8Array>();
   let bytes = 0;
-  let count = 0;
-
-  while (start > 0 && count < MAX_HISTORY_ENTRIES) {
-    const entry = entries[start - 1];
-    if (!entry) {
-      break;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    for (const track of entries[i]!) {
+      const source = track.sourceBytes;
+      if (source && !seen.has(source)) {
+        seen.add(source);
+        bytes += source.byteLength;
+      }
     }
-    if (count > 0 && bytes + entry.byteLength > MAX_HISTORY_BYTES) {
-      break;
-    }
-    start -= 1;
-    count += 1;
-    bytes += entry.byteLength;
-    if (bytes >= MAX_HISTORY_BYTES) {
-      break;
-    }
+    if (bytes > MAX_HISTORY_BYTES) return entries.slice(Math.min(i + 1, entries.length - 1));
   }
-
-  return entries.slice(start);
+  return entries;
 }
 
-export function recordAcceptedDocument(
-  history: DocumentHistory | undefined,
-  currentSource: Uint8Array,
-): DocumentHistory {
-  return {
-    undo: trimHistory([...(history?.undo ?? []), currentSource]),
-    redo: [],
-  };
+export function recordTracks(history: DocumentHistory, tracks: Track[]): DocumentHistory {
+  if (tracks.length === history.tracks.length && tracks.every((track, i) => track === history.tracks[i])) {
+    return history;
+  }
+  return { tracks, undo: push(history.undo, history.tracks), redo: [] };
 }
 
-export function undoAcceptedDocument(
-  history: DocumentHistory | undefined,
-  currentSource: Uint8Array,
-): { source: Uint8Array; history: DocumentHistory } | undefined {
-  const source = history?.undo.at(-1);
-  if (!history || !source) {
-    return undefined;
-  }
+export function restoreTracks(history: DocumentHistory, direction: "undo" | "redo"): DocumentHistory {
+  const tracks = history[direction].at(-1);
+  if (!tracks) return history;
+  const opposite = direction === "undo" ? "redo" : "undo";
   return {
-    source,
-    history: {
-      undo: history.undo.slice(0, -1),
-      redo: trimHistory([...history.redo, currentSource]),
-    },
-  };
-}
-
-export function redoAcceptedDocument(
-  history: DocumentHistory | undefined,
-  currentSource: Uint8Array,
-): { source: Uint8Array; history: DocumentHistory } | undefined {
-  const source = history?.redo.at(-1);
-  if (!history || !source) {
-    return undefined;
-  }
-  return {
-    source,
-    history: {
-      undo: trimHistory([...history.undo, currentSource]),
-      redo: history.redo.slice(0, -1),
-    },
+    ...history,
+    tracks,
+    [direction]: history[direction].slice(0, -1),
+    [opposite]: push(history[opposite], history.tracks),
   };
 }

@@ -1,13 +1,17 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
+  type SetStateAction,
 } from "react";
 
+import { historyShortcut, type HistoryDirection } from "../../shared/editor-shortcuts";
+import { createHistory, recordTracks, restoreTracks } from "../lib/document-history";
 import { CueTable } from "./CueTable";
 import { ImportPanel } from "./ImportPanel";
 import { MergePanel } from "./MergePanel";
@@ -83,7 +87,11 @@ export function SubtitleWorkbench() {
   const [videoFile, setVideoFile] = useState<File>();
   const [videoUrl, setVideoUrl] = useState("");
   const [inspection, setInspection] = useState<VideoInspection>();
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [history, setHistory] = useState(() => createHistory());
+  const tracks = history.tracks;
+  const setTracks = useCallback((update: SetStateAction<Track[]>) => {
+    setHistory(current => recordTracks(current, typeof update === "function" ? update(current.tracks) : update));
+  }, []);
   const [selectedTrackId, setSelectedTrackId] = useState("");
   const [positionMs, setPositionMs] = useState(0);
   const [videoDurationMs, setVideoDurationMs] = useState(0);
@@ -217,6 +225,26 @@ export function SubtitleWorkbench() {
     clearTrackBrowserState,
   } = editor;
 
+  const pendingDrafts = Boolean(inlineCueEdit) || Object.keys(cueDrafts).length > 0;
+  const restore = useStableCallback((direction: HistoryDirection) => {
+    if (busy || pendingDrafts || !history[direction].length) return;
+    const next = restoreTracks(history, direction);
+    const changed = next.tracks.find(track => !tracks.includes(track));
+    if (changed) setSelectedTrackId(changed.id);
+    editor.setSelectedCue(undefined);
+    setHistory(next);
+  });
+  useEffect(() => {
+    function handleHistory(event: KeyboardEvent) {
+      const direction = historyShortcut(event);
+      if (!direction) return;
+      event.preventDefault();
+      restore(direction);
+    }
+    window.addEventListener("keydown", handleHistory);
+    return () => window.removeEventListener("keydown", handleHistory);
+  }, [restore]);
+
   const visibleCues = useMemo(
     () => visibleCuesAt(tracks, positionMs, inlineCueEdit),
     [inlineCueEdit, positionMs, tracks],
@@ -249,7 +277,7 @@ export function SubtitleWorkbench() {
     if (removedTrackIds.size > 0) {
       clearTrackBrowserState(removedTrackIds);
     }
-    setTracks((current) => current.filter((track) => track.origin === "file"));
+    setHistory((current) => createHistory(current.tracks.filter((track) => track.origin === "file")));
     setVideoUrl(URL.createObjectURL(file));
 
     try {
@@ -271,9 +299,9 @@ export function SubtitleWorkbench() {
         offsetMs: 0,
       }));
       setInspection(result);
-      setTracks((current) => {
-        const files = current.filter((track) => track.origin === "file");
-        return [...embeddedTracks, ...files];
+      setHistory((current) => {
+        const files = current.tracks.filter((track) => track.origin === "file");
+        return createHistory([...embeddedTracks, ...files]);
       });
       setVideoWarnings([
         ...result.warnings,
@@ -350,7 +378,7 @@ export function SubtitleWorkbench() {
     }
 
     const importedIds = new Set(imported.map((track) => track.id));
-    setTracks((current) => [
+    if (imported.length) setTracks((current) => [
       ...current.filter((track) => !importedIds.has(track.id)),
       ...imported,
     ]);
@@ -466,7 +494,7 @@ export function SubtitleWorkbench() {
     const bounded = Math.max(-maxOffsetMs, Math.min(maxOffsetMs, Math.trunc(offsetMs)));
     setTracks((current) =>
       current.map((track) =>
-        track.id === id ? { ...track, offsetMs: bounded } : track,
+        track.id === id && track.offsetMs !== bounded ? { ...track, offsetMs: bounded } : track,
       ),
     );
   }
@@ -584,6 +612,18 @@ export function SubtitleWorkbench() {
         onRemoveTrack={removeTrack}
       />
 
+      {(tracks.length > 0 || history.redo.length > 0) && (
+        <div className="detail-actions" role="group" aria-label="Editing history">
+          {(["undo", "redo"] as const).map(direction => (
+            <button type="button" className="secondary-button" key={direction}
+              disabled={Boolean(busy) || pendingDrafts || !history[direction].length}
+              title={pendingDrafts ? "Save your edited lines first." : direction === "undo" ? "Ctrl/⌘ Z" : "Ctrl/⌘ Shift Z"}
+              onClick={() => restore(direction)}>
+              {direction === "undo" ? "Undo edit" : "Redo edit"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="video-editor-stack">
         <PreviewPanel
           videoRef={videoRef}
@@ -594,7 +634,6 @@ export function SubtitleWorkbench() {
           exportFormat={exportFormat}
           seek={seek}
           visibleCues={visibleCues}
-          cuePlacements={editor.cuePlacements}
           selectedCue={selectedCue}
           selectedCueContext={editor.selectedCueContext}
           inlineCueEdit={inlineCueEdit}
@@ -641,14 +680,12 @@ export function SubtitleWorkbench() {
         <TrackDetailPanel
           track={selectedTrack}
           tracks={tracks}
-          history={editor.selectedHistory}
           hasCueDrafts={editor.selectedTrackHasDrafts}
           busy={busy}
           driftDraft={editor.driftDraft}
           quality={quality}
           seek={seek}
           onSelectTrack={selectTrack}
-          onRestoreDocument={editor.restoreAcceptedDocument}
           onDownloadSource={downloadSourceTrack}
           onDownloadTrack={downloadTrack}
           onDriftDraftChange={editor.setDriftDraftValue}

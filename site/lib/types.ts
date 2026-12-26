@@ -1,4 +1,7 @@
+import type { CuePlacement } from "./editor-interaction";
+
 export type Cue = {
+  placement?: CuePlacement;
   startMs: number;
   endMs: number;
   text: string;

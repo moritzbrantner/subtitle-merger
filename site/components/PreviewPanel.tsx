@@ -24,7 +24,6 @@ type Props = {
   exportFormat: ExportFormat;
   seek: (milliseconds: number) => void;
   visibleCues: VisibleCue[];
-  cuePlacements: Record<string, CuePlacement>;
   selectedCue: CueSelection | undefined;
   selectedCueContext:
     | (VisibleCue & { placement: CuePlacement })
@@ -49,7 +48,6 @@ export function PreviewPanel({
   exportFormat,
   seek,
   visibleCues,
-  cuePlacements,
   selectedCue,
   selectedCueContext,
   inlineCueEdit,
@@ -112,7 +110,7 @@ export function PreviewPanel({
                       trackTitle={track.title}
                       cueIndex={cueIndex}
                       text={cue.text}
-                      placement={cuePlacements[key] ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text)}
+                      placement={cue.placement ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text)}
                       selected={selectionMatches(selectedCue, track.id, cueIndex)}
                       editable={Boolean(track.sourceBytes)}
                       editing={editing}

@@ -25,7 +25,7 @@ type EditorProps = {
   time: number
   duration: number
   changeSpeaker: (change: SpeakerEdit) => void
-  edit: (command: CueCommand) => void
+  edit: (command: CueCommand, typingGroup?: string) => void
   seek: (time: number) => void
 }
 
@@ -54,8 +54,9 @@ function CueRow({
   const { item, index, cue } = row
   const start = item.startMs + cue.startMs
   const end = item.startMs + cue.endMs
-  const update = (patch: Partial<TimelineTextCue>) =>
-    edit(cueCommand(item, index, { ...cue, ...patch }))
+  const typingGroup = useRef<string | undefined>(undefined)
+  const update = (patch: Partial<TimelineTextCue>, group?: string) =>
+    edit(cueCommand(item, index, { ...cue, ...patch }), group)
   const text = cue.overrideText ?? cue.text
   const mark = Math.round(time)
   const setStart = (ms: number) => update({ startMs: ms - item.startMs })
@@ -127,18 +128,22 @@ function CueRow({
       )}
       <div className="cue-copy" data-text={text}>
         <textarea
+          data-live-edit=""
           rows={1}
           aria-label={messages.cueText}
           placeholder={messages.cueText}
           value={text}
           onFocus={() => {
+            typingGroup.current = crypto.randomUUID()
             onEditing(item.id + '-' + index)
             if (time < start || time >= end) {
               seek(start)
             }
           }}
           onBlur={() => onEditing()}
-          onChange={(event) => update({ text: event.target.value, overrideText: undefined })}
+          onChange={(event) =>
+            update({ text: event.target.value, overrideText: undefined }, typingGroup.current)
+          }
         />
       </div>
       <button

@@ -10,12 +10,6 @@ import {
 
 import { useStableCallback } from "./useStableCallback";
 import {
-  recordAcceptedDocument,
-  redoAcceptedDocument,
-  undoAcceptedDocument,
-  type DocumentHistory,
-} from "../lib/document-history";
-import {
   capturedDriftAnchor,
   driftCorrectionRequest,
   emptyDriftCorrectionDraft,
@@ -25,14 +19,12 @@ import {
   clampCuePlacement,
   type CuePlacement,
 } from "../lib/editor-interaction";
-import { sourceExtension } from "../lib/track-download";
 import type { ExportFormat } from "../lib/track-summary";
 import type { Cue, Track } from "../lib/types";
 import {
   correctSubtitleDrift,
   editSubtitleCue,
   mergeSubtitleCues,
-  parseSubtitle,
   splitSubtitleCue,
   type CueEditResult,
 } from "../lib/wasm";
@@ -61,7 +53,7 @@ type CueEditorOptions = {
 
 /**
  * Cue-level browser state (selection, drafts, placements, inline edit, drift
- * anchors, accepted-document history) and the Rust-backed document edits that
+ * anchors) and the Rust-backed document edits that
  * replace a track's source.
  */
 export function useCueEditor({
@@ -80,12 +72,9 @@ export function useCueEditor({
   const cueTextRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [selectedCue, setSelectedCue] = useState<CueSelection>();
   const [inlineCueEdit, setInlineCueEdit] = useState<InlineCueEdit>();
-  const [cuePlacements, setCuePlacements] = useState<Record<string, CuePlacement>>({});
   const [cueDrafts, setCueDrafts] = useState<Record<string, CueDraft>>({});
-  const [documentHistory, setDocumentHistory] = useState<Record<string, DocumentHistory>>({});
   const [driftDraft, setDriftDraft] = useState<DriftCorrectionDraft>(emptyDriftCorrectionDraft);
 
-  const selectedHistory = selectedTrack ? documentHistory[selectedTrack.id] : undefined;
   const selectedTrackHasDrafts = selectedTrack
     ? Object.keys(cueDrafts).some((key) => key.startsWith(`${selectedTrack.id}:`))
     : false;
@@ -99,15 +88,14 @@ export function useCueEditor({
     if (!track || !cue) {
       return undefined;
     }
-    const key = cueDraftKey(track.id, selectedCue.cueIndex);
     return {
       track,
       trackIndex,
       cue,
       cueIndex: selectedCue.cueIndex,
-      placement: cuePlacements[key] ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text),
+      placement: cue.placement ?? stackedCuePlacement(tracks, positionMs, exportFormat, track.id, cue.text),
     };
-  }, [cuePlacements, exportFormat, positionMs, selectedCue, tracks]);
+  }, [exportFormat, positionMs, selectedCue, tracks]);
 
   useEffect(() => {
     setDriftDraft(emptyDriftCorrectionDraft());
@@ -115,15 +103,6 @@ export function useCueEditor({
 
   function clearCueBrowserState(trackIds: Set<string>) {
     const ids = [...trackIds];
-    setCuePlacements((current) => {
-      const next: Record<string, CuePlacement> = {};
-      for (const [key, placement] of Object.entries(current)) {
-        if (!ids.some((trackId) => key.startsWith(`${trackId}:`))) {
-          next[key] = placement;
-        }
-      }
-      return next;
-    });
     setSelectedCue((current) =>
       current && trackIds.has(current.trackId) ? undefined : current,
     );
@@ -144,17 +123,6 @@ export function useCueEditor({
         delete cueTextRefs.current[key];
       }
     }
-  }
-
-  function clearTrackBrowserState(trackIds: Set<string>) {
-    clearCueBrowserState(trackIds);
-    setDocumentHistory((current) => {
-      const next = { ...current };
-      for (const trackId of trackIds) {
-        delete next[trackId];
-      }
-      return next;
-    });
   }
 
   function setCueDraftValue(
@@ -188,7 +156,13 @@ export function useCueEditor({
     }));
   }
 
-  function replaceTrackDocument(track: Track, edited: CueEditResult) {
+  function acceptTrackDocument(track: Track, edited: CueEditResult, at = 0) {
+    // Split copies the original presentation, merge keeps the first cue's.
+    const delta = edited.cues.length - track.cues.length;
+    const cues = edited.cues.map((cue, i) => {
+      const original = track.cues[i <= at ? i : i - delta];
+      return original?.placement ? { ...cue, placement: original.placement } : cue;
+    });
     const sourceBytes = new TextEncoder().encode(edited.content);
     setTracks((current) =>
       current.map((candidate) =>
@@ -197,28 +171,12 @@ export function useCueEditor({
               ...candidate,
               format: edited.format,
               codec: edited.format,
-              cues: edited.cues,
+              cues,
               sourceBytes,
             }
           : candidate,
       ),
     );
-  }
-
-  function recordTrackDocument(track: Track) {
-    if (!track.sourceBytes) {
-      return;
-    }
-    const sourceBytes = track.sourceBytes;
-    setDocumentHistory((current) => ({
-      ...current,
-      [track.id]: recordAcceptedDocument(current[track.id], sourceBytes),
-    }));
-  }
-
-  function acceptTrackDocument(track: Track, edited: CueEditResult) {
-    recordTrackDocument(track);
-    replaceTrackDocument(track, edited);
   }
 
   function clearCueDraft(trackId: string, cueIndex: number) {
@@ -245,21 +203,6 @@ export function useCueEditor({
         const targetIndex = remap(sourceIndex);
         if (targetIndex !== undefined) {
           next[cueDraftKey(trackId, targetIndex)] = draft;
-        }
-      }
-      return next;
-    });
-    setCuePlacements((current) => {
-      const next: Record<string, CuePlacement> = {};
-      for (const [key, placement] of Object.entries(current)) {
-        if (!key.startsWith(prefix)) {
-          next[key] = placement;
-          continue;
-        }
-        const sourceIndex = Number(key.slice(prefix.length));
-        const targetIndex = remap(sourceIndex);
-        if (targetIndex !== undefined) {
-          next[cueDraftKey(trackId, targetIndex)] = placement;
         }
       }
       return next;
@@ -411,7 +354,7 @@ export function useCueEditor({
         splitMs: Math.trunc(playheadMs - track.offsetMs),
         textOffsetUtf16: textarea.selectionStart,
       });
-      acceptTrackDocument(track, edited);
+      acceptTrackDocument(track, edited, cueIndex);
       remapCueBrowserState(track.id, (draftIndex) => {
         if (draftIndex === cueIndex) {
           return undefined;
@@ -447,7 +390,7 @@ export function useCueEditor({
       let source = await applyCueDraftToSource(track.sourceBytes, track, cueIndex, cue);
       source = await applyCueDraftToSource(source, track, cueIndex + 1, nextCue);
       const edited = await mergeSubtitleCues(source, cueIndex);
-      acceptTrackDocument(track, edited);
+      acceptTrackDocument(track, edited, cueIndex);
       remapCueBrowserState(track.id, (draftIndex) => {
         if (draftIndex === cueIndex || draftIndex === cueIndex + 1) {
           return undefined;
@@ -522,76 +465,16 @@ export function useCueEditor({
     }
   }
 
-  async function restoreAcceptedDocument(track: Track, direction: "undo" | "redo") {
-    if (cueEditInFlightRef.current) {
-      return;
-    }
-    if (!track.sourceBytes) {
-      setError("This track does not have an editable source document.");
-      return;
-    }
-    if (trackHasCueDrafts(track.id)) {
-      setError("Save pending cue drafts before using undo or redo.");
-      return;
-    }
-
-    const history = documentHistory[track.id];
-    const step = direction === "undo"
-      ? undoAcceptedDocument(history, track.sourceBytes)
-      : redoAcceptedDocument(history, track.sourceBytes);
-    if (!step) {
-      return;
-    }
-
-    cueEditInFlightRef.current = true;
-    setBusy(`${direction === "undo" ? "Undoing" : "Redoing"} accepted cue edit…`);
-    setError("");
-    try {
-      const copy = new Uint8Array(step.source.byteLength);
-      copy.set(step.source);
-      const restored = await parseSubtitle(
-        new File([copy.buffer], `history.${sourceExtension(track.format)}`),
-      );
-      if (restored.warnings.length > 0) {
-        throw new Error(
-          `The stored ${direction} state could not be restored losslessly: ${restored.warnings.join(" ")}`,
-        );
-      }
-      setTracks((current) =>
-        current.map((candidate) =>
-          candidate.id === track.id
-            ? {
-                ...candidate,
-                format: restored.format,
-                codec: restored.format,
-                cues: restored.cues,
-                sourceBytes: step.source,
-              }
-            : candidate,
-        ),
-      );
-      setDocumentHistory((current) => ({
-        ...current,
-        [track.id]: step.history,
-      }));
-      clearCueBrowserState(new Set([track.id]));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `The ${direction} operation failed.`);
-    } finally {
-      cueEditInFlightRef.current = false;
-      setBusy("");
-    }
-  }
-
   function selectCue(trackId: string, cueIndex: number) {
     setSelectedTrackId(trackId);
     setSelectedCue({ trackId, cueIndex });
   }
 
   function setCuePlacement(trackId: string, cueIndex: number, placement: CuePlacement) {
-    setCuePlacements((current) => ({
-      ...current,
-      [cueDraftKey(trackId, cueIndex)]: clampCuePlacement(placement),
+    const next = clampCuePlacement(placement);
+    setTracks((current) => current.map((track) => track.id !== trackId ? track : {
+      ...track,
+      cues: track.cues.map((cue, index) => index === cueIndex ? { ...cue, placement: next } : cue),
     }));
   }
 
@@ -664,19 +547,16 @@ export function useCueEditor({
     selectedCue,
     inlineCueEdit,
     setInlineCueEdit,
-    cuePlacements,
     cueDrafts,
     cueTextRefs,
     driftDraft,
     setDriftDraft,
-    selectedHistory,
     selectedTrackHasDrafts,
     selectedCueContext,
-    clearTrackBrowserState,
+    clearTrackBrowserState: clearCueBrowserState,
     setSelectedCue,
     setDriftDraftValue,
     applyDriftCorrectionToTrack,
-    restoreAcceptedDocument,
     setCuePlacement,
     beginInlineCueEdit,
     commitInlineCueEdit,
