@@ -119,7 +119,7 @@ export function buildSubtitleSession(
       label: trackLabel,
       kind: 'text',
       acceptsItemKinds: ['text', 'subtitle', 'caption'],
-      height: 50,
+      height: 44,
       data: {
         exportLabel: asset.label,
         speakers,

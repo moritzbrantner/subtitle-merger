@@ -425,6 +425,7 @@
   background: var(--surface-raised);
 }
 .editor-workbench {
+  --spacing: 0.175rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -631,14 +632,6 @@
   justify-content: center;
   border-top: 1px solid var(--line);
   font-size: 12px;
-}
-.editor-workbench
-  :is(
-    [data-slot='timeline-workbench-toolbar'],
-    [data-slot='timeline-workbench-transport'],
-    [data-slot='timeline-workbench-canvas']
-  ) {
-  --spacing: 0.175rem;
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -888,7 +881,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 32px;
+  align-content: center;
   text-align: left;
 }
 .reference-preview select {
