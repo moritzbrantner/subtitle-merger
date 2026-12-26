@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useReducer, useRef } from 'react'
 import {
+  applyTimelineEditorCommandWithHistory,
   createTimelineEditorHistory,
   type TimelineEditorClipboard,
   type TimelineEditorHistory,
@@ -7,16 +7,22 @@ import {
   type TimelineEditorViewport,
   type TimelineWorkbenchTransportState,
 } from '@moritzbrantner/timeline-editor'
+import { useCallback, useMemo, useReducer } from 'react'
+
 import type { ReferenceVideoAudio } from '../reference-video-audio'
 import {
   attachReferenceAudio,
   buildSubtitleSession,
   createEmptySubtitleDocument,
+  editSpeaker,
+  syncSpeakerLabels,
+  type SpeakerEdit,
   type SubtitleAsset,
   type SubtitleDocument,
   type SubtitleSession,
   type TimelineItemData,
 } from '../subtitle-session'
+import type { CueCommand } from './cue-edit'
 
 type EditorHistory = TimelineEditorHistory<Record<string, unknown>, TimelineItemData>
 
@@ -38,6 +44,8 @@ type SubtitleEditorSessionAction =
       referenceVideoDurationMs: number
       referenceAudio: ReferenceVideoAudio
     }
+  | { type: 'speaker'; change: SpeakerEdit }
+  | { type: 'edit'; command: CueCommand }
   | { type: 'set-current-time'; currentTimeMs: number }
   | { type: 'document-changed'; document: SubtitleDocument }
   | { type: 'selection-changed'; selection: TimelineEditorSelection }
@@ -55,6 +63,13 @@ const defaultTransportState: TimelineWorkbenchTransportState = {
   loop: false,
 }
 
+function boundedHistory(history: EditorHistory): EditorHistory {
+  if (history.undoStack.length <= 200) {
+    return history
+  }
+  return { ...history, undoStack: history.undoStack.slice(-200) } as EditorHistory
+}
+
 function createEditorHistory(): EditorHistory {
   return createTimelineEditorHistory() as EditorHistory
 }
@@ -68,6 +83,33 @@ export function createSubtitleEditorSessionInitialState(): SubtitleEditorSession
     history: createEditorHistory(),
     assets: [],
     transportState: defaultTransportState,
+  }
+}
+
+function recordEdit(
+  state: SubtitleEditorSessionState,
+  document: SubtitleDocument,
+  label: string,
+  selection = state.selection,
+): SubtitleEditorSessionState {
+  if (state.document === document) return state
+  const transaction = {
+    id: crypto.randomUUID(),
+    label,
+    before: state.document,
+    after: document,
+    selectionBefore: state.selection,
+    selectionAfter: selection,
+  }
+  return {
+    ...state,
+    document,
+    selection,
+    history: boundedHistory({
+      ...state.history,
+      undoStack: [...state.history.undoStack, transaction],
+      redoStack: [],
+    } as EditorHistory),
   }
 }
 
@@ -87,13 +129,37 @@ export function reduceSubtitleEditorSession(
         history: createEditorHistory(),
         transportState: defaultTransportState,
       }
-    case 'merge-session':
+    case 'speaker':
+      return recordEdit(state, editSpeaker(state.document, action.change), 'Edit speaker')
+    case 'edit': {
+      const result = applyTimelineEditorCommandWithHistory(
+        state.document,
+        state.selection,
+        state.history,
+        action.command,
+      )
       return {
         ...state,
-        assets: action.session.assets,
-        document: action.session.document,
-        selection: action.session.selection,
+        document: syncSpeakerLabels(state.document, result.document),
+        selection: result.selection,
+        history: boundedHistory(result.history),
       }
+    }
+    case 'merge-session': {
+      const { session } = action
+      if (!state.document.tracks.length && !state.document.currentTimeMs) {
+        return { ...state, ...session }
+      }
+      const document = {
+        ...state.document,
+        durationMs: Math.max(state.document.durationMs ?? 0, session.document.durationMs ?? 0),
+        tracks: [...state.document.tracks, ...session.document.tracks],
+      }
+      return {
+        ...recordEdit(state, document, 'Add subtitles', session.selection),
+        assets: [...state.assets, ...session.assets],
+      }
+    }
     case 'attach-reference-audio':
       return {
         ...state,
@@ -107,9 +173,17 @@ export function reduceSubtitleEditorSession(
       return {
         ...state,
         document: { ...state.document, currentTimeMs: action.currentTimeMs },
+        transportState: { ...state.transportState, status: 'paused' },
       }
-    case 'document-changed':
-      return { ...state, document: action.document }
+    case 'document-changed': {
+      // A late waveform must survive undo to a snapshot taken while audio was decoding.
+      const audio = state.document.tracks.find((track) => track.id === 'reference-audio')
+      const next = syncSpeakerLabels(state.document, action.document)
+      if (audio && !next.tracks.some((track) => track.id === audio.id)) {
+        return { ...state, document: { ...next, tracks: [audio, ...next.tracks] } }
+      }
+      return { ...state, document: next }
+    }
     case 'selection-changed':
       return { ...state, selection: action.selection }
     case 'viewport-changed':
@@ -117,7 +191,7 @@ export function reduceSubtitleEditorSession(
     case 'clipboard-changed':
       return { ...state, clipboard: action.clipboard }
     case 'history-changed':
-      return { ...state, history: action.history }
+      return { ...state, history: boundedHistory(action.history) }
     case 'transport-changed':
       return { ...state, transportState: action.transportState }
   }
@@ -129,40 +203,24 @@ export function useSubtitleEditorSession() {
     undefined,
     createSubtitleEditorSessionInitialState,
   )
-  const assetsRef = useRef<SubtitleAsset[]>([])
-  const referenceAudioRef = useRef<ReferenceVideoAudio | undefined>(undefined)
+  const edit = useCallback((command: CueCommand) => dispatch({ type: 'edit', command }), [])
 
-  const replaceSession = useCallback(
-    (referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
-      assetsRef.current = assets
-      referenceAudioRef.current = undefined
-      dispatch({
-        type: 'replace-session',
-        session: buildSubtitleSession(referenceVideoDurationMs, assets),
-      })
-    },
-    [],
-  )
+  const replaceSession = useCallback((referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
+    dispatch({
+      type: 'replace-session',
+      session: buildSubtitleSession(referenceVideoDurationMs, assets),
+    })
+  }, [])
 
-  const appendAssets = useCallback(
-    (referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
-      const nextAssets = [...assetsRef.current, ...assets]
-      assetsRef.current = nextAssets
-      dispatch({
-        type: 'merge-session',
-        session: buildSubtitleSession(
-          referenceVideoDurationMs,
-          nextAssets,
-          referenceAudioRef.current,
-        ),
-      })
-    },
-    [],
-  )
+  const appendAssets = useCallback((referenceVideoDurationMs: number, assets: SubtitleAsset[]) => {
+    dispatch({
+      type: 'merge-session',
+      session: buildSubtitleSession(referenceVideoDurationMs, assets),
+    })
+  }, [])
 
   const attachReferenceAudioToSession = useCallback(
     (referenceVideoDurationMs: number, referenceAudio: ReferenceVideoAudio) => {
-      referenceAudioRef.current = referenceAudio
       dispatch({
         type: 'attach-reference-audio',
         referenceVideoDurationMs,
@@ -193,8 +251,20 @@ export function useSubtitleEditorSession() {
     [],
   )
 
+  const tracks = useMemo(
+    () =>
+      state.document.tracks.filter((track) =>
+        track.items.some((item) => item.data?.mediaType === 'text'),
+      ),
+    [state.document.tracks],
+  )
+  const activeTrack = tracks.find((track) => state.selection.trackIds?.includes(track.id)) ?? tracks[0]
   return {
     ...state,
+    tracks,
+    activeTrack,
+    edit,
+    changeSpeaker: (change: SpeakerEdit) => dispatch({ type: 'speaker', change }),
     replaceSession,
     appendAssets,
     attachReferenceAudio: attachReferenceAudioToSession,

@@ -16,11 +16,19 @@ export type GenerationVideo = {
   mimeType: string
 }
 
-export type StartSubtitleGenerationOptions = {
-  video: GenerationVideo
-  targetLanguage?: string
+export const whisperModels = ['tiny', 'base', 'small', 'medium', 'large-v3'] as const
+
+export type GenerationSettings = {
+  sourceLanguage: string
+  targetLanguages: string[]
+  model: (typeof whisperModels)[number]
+  alignment: boolean
   diarize: boolean
-  sourceLanguage?: string
+  speakerCount?: number
+}
+
+export type StartSubtitleGenerationOptions = Partial<GenerationSettings> & {
+  video: GenerationVideo
   signal?: AbortSignal
 }
 
@@ -110,7 +118,14 @@ function parseTrack(value: unknown): GeneratedTrack | null {
 
 export function parseSubtitleJob(value: unknown): SubtitleJob {
   if (!isRecord(value)) { throw new Error('Subtitle generation response is invalid.') }
+  const additional = value.additionalTranslationTracks ?? []
+  if (!Array.isArray(additional)) { throw new Error('Expected an array of translations.') }
   return {
+    additionalTranslationTracks: additional.map((entry) => {
+      const track = parseTrack(entry)
+      if (!track) { throw new Error('Expected a translation track.') }
+      return track
+    }),
     jobId: readString(value, 'jobId'),
     sessionId: readString(value, 'sessionId'),
     state: readJobState(value),
@@ -150,7 +165,7 @@ export async function fetchGenerationPreflight(fetcher: Fetcher = fetch, signal?
     response = await fetcher('/api/generation-preflight', { signal })
   } catch (error) {
     if (signal?.aborted) { throw error }
-    throw new Error('Could not reach the local backend. Start Subtitle Merger with bun start and retry.')
+    throw new Error('Could not reach the local backend. Start Subtitle Editor with bun start and retry.')
   }
   if (!response.ok) { throw new Error(await readGenerationApiError(response)) }
   const value: unknown = await response.json()
@@ -208,9 +223,15 @@ export async function startSubtitleGeneration(
       form.set('video', new File([videoBlob], options.video.filename, { type: options.video.mimeType || videoBlob.type }))
     }
     if (options.sourceLanguage) { form.set('sourceLanguage', options.sourceLanguage) }
-    if (options.targetLanguage) { form.set('targetLanguage', options.targetLanguage) }
-    form.set('qualityProfile', 'balanced')
-    form.set('diarize', String(options.diarize))
+    for (const language of options.targetLanguages ?? []) {
+      form.append('targetLanguage', language)
+    }
+    form.set('model', options.model ?? 'small')
+    form.set('alignment', String(options.alignment ?? true))
+    form.set('diarize', String(options.diarize ?? false))
+    if (options.diarize && options.speakerCount) {
+      form.set('speakerCount', String(options.speakerCount))
+    }
     options.signal?.throwIfAborted()
     // Receive the committed job ID even if the view is cancelled during POST.
     // The controller then cancels that exact server job instead of orphaning it.

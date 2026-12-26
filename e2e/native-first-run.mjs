@@ -193,10 +193,10 @@ async function generate(stage, videoPath, env, targetLanguage = '', sourceLangua
   try {
     await page.goto('http://127.0.0.1:5173/')
     await page.getByRole('button', { name: 'File', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Open video…' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Load a video by absolute path' })
-    await dialog.getByRole('textbox', { name: 'Absolute video path' }).fill(videoPath)
-    await dialog.getByRole('button', { name: 'Load video' }).click()
+    await page.getByRole('menuitem', { name: 'Open by path…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Load media by absolute path' })
+    await dialog.getByRole('textbox', { name: 'Absolute media path' }).fill(videoPath)
+    await dialog.getByRole('button', { name: 'Load media' }).click()
     await expect(dialog).toHaveCount(0, { timeout: 60000 })
     await expect(page.getByTestId('reference-video')).toBeVisible()
     if (env.SUBTITLE_MODEL_CACHE_ONLY === '1') {
@@ -235,7 +235,10 @@ async function generate(stage, videoPath, env, targetLanguage = '', sourceLangua
       assert.ok(translated.trim().length > 20 && translated.toLowerCase() !== result.text)
       result.translation = translated
     }
-    await expect(page.getByRole('button', { name: 'Generate subtitles', exact: true })).toBeEnabled({ timeout: 10000 })
+    await expect(page.getByRole('button', { name: 'Transcribe', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: 'Transcribe', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Generate subtitles', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: 'Subtitles', exact: true }).click()
     const subtitleClip = page
       .locator('[data-slot="timeline-editor-clip"]')
       .and(page.getByRole('button', { name: `Subtitles — ${sourceLanguage.toUpperCase()}`, exact: true }))

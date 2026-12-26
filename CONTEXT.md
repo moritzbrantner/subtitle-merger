@@ -1,6 +1,6 @@
-# Subtitle Merger
+# Subtitle Editor
 
-Subtitle Merger aligns video files with nearby subtitle files for timeline editing.
+Subtitle Editor creates, imports, translates and edits timed subtitle tracks against local media.
 
 ## Language
 
@@ -16,16 +16,19 @@ _Avoid_: sidecar when the matching rule matters
 The cleaned suffix between the video stem and subtitle extension. It becomes the subtitle track and item label.
 _Avoid_: language code, suffix, raw suffix
 
+**Reference Media**:
+The audio or video recording used for playback, timing and speech generation. Audio-only recordings use a waveform in the monitor.
+
 **Reference Video**:
 The selected video used for preview and timeline duration but not represented as a timeline track, item, asset, or inspector target.
 _Avoid_: video item, video track
 
 **Subtitle Track**:
-The editable timeline representation of one valid Subtitle Sibling and its complete cue sequence.
+The editable timeline representation of an imported, generated or manually created cue sequence.
 _Avoid_: video track, cue track
 
 **Subtitle Generation Job**:
-A session-scoped request that uploads one video and produces source and optional translated subtitle tracks.
+A session-scoped request that references registered media and produces source and optional translated subtitle tracks.
 
 **Browser Subtitle Generation**:
 A browser-local transcription of the selected Reference Video into one editable, timed Subtitle Track. Rust/WASM range-demuxes supported container audio, WebCodecs decodes bounded encoded packets, and the reviewed `audio-analysis` WebGPU capability consumes decoded audio with backpressure. It does not upload media, materialize the whole video, or depend on real-time playback.

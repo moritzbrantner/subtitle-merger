@@ -11,9 +11,9 @@ use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
 use native_whisperx::{
-    CancellationHandle, FiniteTranscriptionOutcome, InputSource, NativeOpusMtTranslationProvider,
-    NativeOpusMtTranslationProviderConfig, NativeWhisperxConfig, OutputConfig,
-    TranscriptionContract, TranscriptionPipelineResponse, TranscriptionProgressEvent,
+    CancellationHandle, CuratedLanguage, FiniteTranscriptionOutcome, InputSource,
+    NativeOpusMtTranslationProvider, NativeOpusMtTranslationProviderConfig, NativeWhisperxConfig,
+    OutputConfig, TranscriptionContract, TranscriptionPipelineResponse, TranscriptionProgressEvent,
     TranscriptionProgressObserver, TranslatedTranscriptionOutcome, TranslationPlan,
     TranslationPlanProvenance, run_with_control, translate_transcription_with_control,
 };
@@ -25,10 +25,6 @@ mod contracts;
 use contracts::{JobPhase, JobState, phase_for_event};
 
 const DEFAULT_MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024 * 1024;
-// The selected native-whisperx features do not include a diarization provider.
-// Keep capability reporting and command validation together, not in the UI.
-const DIARIZATION_AVAILABLE: bool = false;
-
 fn env_flag(name: &str) -> bool {
     env::var(name).is_ok_and(|value| {
         matches!(
@@ -53,7 +49,7 @@ fn completion_message(base: &str, alignment_warning: Option<&str>) -> String {
 pub struct GenerationState {
     inner: Arc<Mutex<Inner>>,
     cache_dir: PathBuf,
-    max_upload_bytes: u64,
+    pub(crate) max_upload_bytes: u64,
     model_cache_only: bool,
     events: Arc<Mutex<HashMap<String, broadcast::Sender<Job>>>>,
 }
@@ -74,7 +70,10 @@ pub struct Job {
     progress: u8,
     message: String,
     source_track: Option<Track>,
+    // Keep the first translation in the original single-target API field.
     translation_track: Option<Track>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    additional_translation_tracks: Vec<Track>,
     #[serde(skip)]
     cancellation: CancellationHandle,
 }
@@ -119,7 +118,7 @@ pub struct PreflightResponse {
 enum NativeJobResult {
     Completed {
         source_track: Track,
-        translation_track: Option<Track>,
+        translations: Vec<Track>,
         message: String,
     },
     Cancelled {
@@ -240,18 +239,53 @@ pub async fn preflight(State(app): State<AppState>) -> Json<PreflightResponse> {
         max_upload_bytes: state.max_upload_bytes,
         native_whisperx_version: "0.1.14",
         model_downloads_automatic: !state.model_cache_only,
-        diarization_available: DIARIZATION_AVAILABLE,
+        diarization_available: true,
     })
 }
 
-fn registered_video_path(app: &AppState, id: &str) -> Result<PathBuf, AppError> {
+fn registered_media(app: &AppState, id: &str) -> Result<crate::RegisteredFile, AppError> {
     let file = app.get_file(id)?;
     if file.kind != RegisteredFileKind::Video {
         return Err(AppError::bad_request(
             "mediaId must identify an opened reference video",
         ));
     }
-    Ok(file.path)
+    Ok(file)
+}
+
+#[derive(Clone, Copy, Default)]
+enum Quality {
+    #[default]
+    Balanced,
+    Draft,
+}
+
+#[derive(Default)]
+struct GenerationOptions {
+    quality: Quality,
+    model: Option<String>,
+    alignment: Option<bool>,
+    diarize: bool,
+    speaker_count: Option<usize>,
+    targets: Vec<CuratedLanguage>,
+}
+
+impl GenerationOptions {
+    fn add_target(&mut self, language: String) -> Result<(), AppError> {
+        let language = language
+            .parse::<CuratedLanguage>()
+            .map_err(|_| AppError::bad_request("Unsupported target language."))?;
+        if !self.targets.contains(&language) {
+            self.targets.push(language);
+        }
+        Ok(())
+    }
+}
+
+fn parse_toggle(value: &str) -> Result<bool, AppError> {
+    value
+        .parse()
+        .map_err(|_| AppError::bad_request("Expected true or false."))
 }
 
 pub async fn create_job(
@@ -264,8 +298,7 @@ pub async fn create_job(
     let mut filename = None;
     let mut video = None;
     let mut source_language = None;
-    let mut target_language = None;
-    let mut diarize = false;
+    let mut options = GenerationOptions::default();
     while let Some(field) = multipart
         .next_field()
         .await
@@ -297,14 +330,42 @@ pub async fn create_job(
                 )
             }
             Some("targetLanguage") => {
-                target_language = Some(
-                    field
-                        .text()
-                        .await
-                        .map_err(|_| AppError::bad_request("invalid target language"))?,
-                )
+                options.add_target(field.text().await.unwrap_or_default())?;
             }
-            Some("diarize") => diarize = field.text().await.unwrap_or_default() == "true",
+            Some("model") => {
+                let model = field.text().await.unwrap_or_default();
+                if !matches!(
+                    model.as_str(),
+                    "tiny" | "base" | "small" | "medium" | "large-v3"
+                ) {
+                    return Err(AppError::bad_request("Unknown Whisper model."));
+                }
+                options.model = Some(model);
+            }
+            Some("alignment") => {
+                options.alignment = Some(parse_toggle(&field.text().await.unwrap_or_default())?)
+            }
+            Some("diarize") => {
+                options.diarize = parse_toggle(&field.text().await.unwrap_or_default())?
+            }
+            Some("speakerCount") => {
+                let count = field
+                    .text()
+                    .await
+                    .unwrap_or_default()
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|value| (1..=32).contains(value))
+                    .ok_or_else(|| AppError::bad_request("Expected 1 to 32 speakers."))?;
+                options.speaker_count = Some(count);
+            }
+            Some("qualityProfile") => {
+                options.quality = match field.text().await.as_deref() {
+                    Ok("balanced") => Quality::Balanced,
+                    Ok("draft") => Quality::Draft,
+                    _ => return Err(AppError::bad_request("Unknown transcription quality.")),
+                };
+            }
             Some("video") => {
                 filename = field.file_name().map(ToOwned::to_owned);
                 let bytes = field
@@ -321,15 +382,13 @@ pub async fn create_job(
             _ => {}
         }
     }
-    if diarize && !DIARIZATION_AVAILABLE {
-        return Err(AppError::bad_request(
-            "Speaker identification is not available in this build. Turn off Identify speakers and retry.",
-        ));
+    if options.speaker_count.is_some() && !options.diarize {
+        return Err(AppError::bad_request("Speaker count requires diarization."));
     }
     let session_id = session_id.ok_or_else(|| AppError::bad_request("sessionId is required"))?;
     let registered_path = media_id
         .as_deref()
-        .map(|id| registered_video_path(&app, id))
+        .map(|id| registered_media(&app, id))
         .transpose()?;
     if registered_path.is_none() && video.is_none() {
         return Err(AppError::bad_request("mediaId or video is required"));
@@ -350,8 +409,10 @@ pub async fn create_job(
         .ok_or_else(|| AppError::not_found("subtitle session not found"))?;
     // The local editor sends an opaque registered media ID. No complete browser-side
     // copy or re-upload is necessary, and ordinary videos do not hit Multipart's limit.
-    let video_path = if let Some(path) = registered_path {
-        path
+    let mut workspace_guard = None;
+    let video_path = if let Some(file) = registered_path {
+        workspace_guard = file.workspace;
+        file.path
     } else {
         let safe_name = filename
             .unwrap_or_else(|| "video.mp4".to_string())
@@ -376,22 +437,22 @@ pub async fn create_job(
         message: "subtitle generation queued".to_string(),
         source_track: None,
         translation_track: None,
+        additional_translation_tracks: vec![],
         cancellation: cancellation.clone(),
     };
     inner.jobs.insert(id.clone(), job.clone());
     inner.active_job = Some(id.clone());
     drop(inner);
-    let cache_dir = state.cache_dir.clone();
     tokio::task::spawn_blocking(move || {
+        let _keep_media_alive = workspace_guard;
         run_native_job(
             state,
             id,
             video_path,
+            options,
             source_language,
-            target_language,
             cancellation,
             sender,
-            cache_dir,
         )
     });
     Ok(Json(job))
@@ -481,6 +542,7 @@ fn native_config(
     video_path: PathBuf,
     cache_dir: PathBuf,
     language: Option<String>,
+    options: &GenerationOptions,
     model_cache_only: bool,
 ) -> NativeWhisperxConfig {
     let mut config = NativeWhisperxConfig {
@@ -497,31 +559,84 @@ fn native_config(
     config.asr.model_dir = Some(cache_dir.clone());
     config.asr.model_cache_only = model_cache_only;
     config.asr.language = language;
+    let draft = matches!(options.quality, Quality::Draft);
+    config.asr.model_id = options
+        .model
+        .as_deref()
+        .unwrap_or(if draft { "tiny" } else { "small" })
+        .into();
+    config.alignment.enabled = options.alignment.unwrap_or(!draft);
     config.alignment.model_dir = Some(cache_dir);
     config.alignment.model_cache_only = model_cache_only;
-    config.diarization.enabled = false;
+    // Use the native spectral baseline. Speaker identities stay local to this job.
+    config.diarization.enabled = options.diarize;
+    config.diarization.disable_speaker_library = true;
+    config.diarization.save_draft_speakers = false;
+    config.diarization.min_speakers = options.speaker_count;
+    config.diarization.max_speakers = options.speaker_count;
     // Keep the native format contract valid. output_dir=None already disables
     // file writes; clearing formats instead rejects every job before model setup.
     config.output.output_dir = None;
     config
 }
 
-#[allow(clippy::too_many_arguments)]
+fn translate_targets(
+    source_track: Track,
+    targets: &[CuratedLanguage],
+    alignment_warning: Option<&str>,
+    mut translate: impl FnMut(&str) -> TranslationAttempt,
+) -> NativeJobResult {
+    let mut translations = Vec::new();
+    let mut notices = Vec::new();
+    for target in targets {
+        match translate(target.code()) {
+            TranslationAttempt::Completed(track) => translations.push(track),
+            TranslationAttempt::SkippedSameLanguage => {
+                notices.push(format!("{target} matches the source language"))
+            }
+            TranslationAttempt::Cancelled => {
+                return NativeJobResult::Cancelled {
+                    source_track: Some(source_track),
+                };
+            }
+            TranslationAttempt::Failed(message) => {
+                notices.push(format!("{target} translation failed: {message}"))
+            }
+        }
+    }
+    let base = if translations.is_empty() {
+        "source subtitles generated"
+    } else {
+        "source and translated subtitles generated"
+    };
+    let mut message = completion_message(base, alignment_warning);
+    for notice in notices {
+        message.push_str("; ");
+        message.push_str(&notice);
+    }
+    NativeJobResult::Completed {
+        source_track,
+        translations,
+        message,
+    }
+}
+
 fn run_native_job(
     state: GenerationState,
     job_id: String,
     video_path: PathBuf,
+    options: GenerationOptions,
     source_language: Option<String>,
-    target_language: Option<String>,
     cancellation: CancellationHandle,
     sender: broadcast::Sender<Job>,
-    cache_dir: PathBuf,
 ) {
+    let cache_dir = state.cache_dir.clone();
     let model_cache_only = state.model_cache_only;
     let config = native_config(
         video_path.clone(),
         cache_dir.clone(),
         source_language.clone(),
+        &options,
         model_cache_only,
     );
     let mut observer = SseObserver {
@@ -555,6 +670,7 @@ fn run_native_job(
                     video_path.clone(),
                     cache_dir.clone(),
                     source_language.clone(),
+                    &options,
                     model_cache_only,
                 );
                 fallback.alignment.enabled = false;
@@ -566,51 +682,22 @@ fn run_native_job(
         match transcription {
             Ok(FiniteTranscriptionOutcome::Completed(report)) => {
                 let source_track = track_from_transcript(&report.response.transcript, false);
-                let warning = alignment_warning.as_deref();
-                match target_language.as_deref() {
-                    None => NativeJobResult::Completed {
-                        source_track,
-                        translation_track: None,
-                        message: completion_message("source subtitles generated", warning),
+                translate_targets(
+                    source_track,
+                    &options.targets,
+                    alignment_warning.as_deref(),
+                    |target| {
+                        translate_track(
+                            &report.response,
+                            source_language.as_deref(),
+                            target,
+                            translation_config(cache_dir.clone(), model_cache_only),
+                            &video_path,
+                            &mut observer,
+                            &cancellation,
+                        )
                     },
-                    Some(target_language) => match translate_track(
-                        &report.response,
-                        source_language.as_deref(),
-                        target_language,
-                        translation_config(cache_dir.clone(), model_cache_only),
-                        &video_path,
-                        &mut observer,
-                        &cancellation,
-                    ) {
-                        TranslationAttempt::Completed(track) => NativeJobResult::Completed {
-                            source_track,
-                            translation_track: Some(track),
-                            message: completion_message(
-                                "source and translated subtitles generated",
-                                warning,
-                            ),
-                        },
-                        TranslationAttempt::SkippedSameLanguage => NativeJobResult::Completed {
-                            source_track,
-                            translation_track: None,
-                            message: completion_message(
-                                "source subtitles generated; target language matches source",
-                                warning,
-                            ),
-                        },
-                        TranslationAttempt::Cancelled => NativeJobResult::Cancelled {
-                            source_track: Some(source_track),
-                        },
-                        TranslationAttempt::Failed(message) => NativeJobResult::Completed {
-                            source_track,
-                            translation_track: None,
-                            message: format!(
-                                "{}; translation failed: {message}. Check network access and cache permissions, then retry.",
-                                completion_message("source subtitles generated", warning)
-                            ),
-                        },
-                    },
-                }
+                )
             }
             Ok(FiniteTranscriptionOutcome::Cancelled(_)) => {
                 NativeJobResult::Cancelled { source_track: None }
@@ -633,7 +720,7 @@ fn run_native_job(
         match result {
             NativeJobResult::Completed {
                 source_track,
-                translation_track,
+                translations,
                 message,
             } => {
                 job.state = JobState::Completed;
@@ -641,7 +728,9 @@ fn run_native_job(
                 job.progress = 100;
                 job.message = message;
                 job.source_track = Some(source_track);
-                job.translation_track = translation_track;
+                let mut translations = translations.into_iter();
+                job.translation_track = translations.next();
+                job.additional_translation_tracks = translations.collect();
             }
             NativeJobResult::Cancelled { source_track } => {
                 job.state = JobState::Cancelled;
@@ -788,6 +877,7 @@ mod tests {
             message: "queued".into(),
             source_track: None,
             translation_track: None,
+            additional_translation_tracks: vec![],
             cancellation: CancellationHandle::new(),
         }
     }
@@ -795,7 +885,13 @@ mod tests {
     #[test]
     fn first_use_config_allows_downloads_and_shares_the_application_cache() {
         let root = PathBuf::from("unused-test-cache");
-        let config = native_config("video.mp4".into(), root.clone(), None, false);
+        let config = native_config(
+            "video.mp4".into(),
+            root.clone(),
+            None,
+            &GenerationOptions::default(),
+            false,
+        );
         assert_eq!(config.asr.model_dir.as_ref(), Some(&root));
         assert_eq!(config.alignment.model_dir.as_ref(), Some(&root));
         assert!(!config.asr.model_cache_only);
@@ -812,9 +908,106 @@ mod tests {
     }
 
     #[test]
+    fn draft_uses_the_multilingual_tiny_model_without_forced_alignment() {
+        let config = native_config(
+            "audio.wav".into(),
+            "cache".into(),
+            Some("en".into()),
+            &GenerationOptions {
+                quality: Quality::Draft,
+                ..Default::default()
+            },
+            false,
+        );
+        assert_eq!(config.asr.model_id, "tiny");
+        assert!(!config.alignment.enabled);
+        assert!(native_whisperx::build_transcription_request(&config).is_ok());
+    }
+
+    #[test]
+    fn one_failed_language_keeps_the_source_and_other_translations() {
+        let track = |language: &str| Track {
+            language: language.into(),
+            pivoted: false,
+            cues: vec![],
+        };
+        let result = translate_targets(
+            track("en"),
+            &[
+                CuratedLanguage::German,
+                CuratedLanguage::French,
+                CuratedLanguage::Dutch,
+            ],
+            None,
+            |target| {
+                if target == "fr" {
+                    TranslationAttempt::Failed("offline".into())
+                } else {
+                    TranslationAttempt::Completed(track(target))
+                }
+            },
+        );
+        let NativeJobResult::Completed {
+            source_track,
+            translations,
+            message,
+        } = result
+        else {
+            panic!("expected successful partial output");
+        };
+        assert_eq!(source_track.language, "en");
+        assert_eq!(
+            translations
+                .iter()
+                .map(|t| t.language.as_str())
+                .collect::<Vec<_>>(),
+            ["de", "nl"]
+        );
+        assert!(message.contains("fr translation failed: offline"));
+    }
+
+    #[test]
+    fn independent_generation_options_reach_the_native_pipeline() {
+        let mut options = GenerationOptions {
+            model: Some("base".into()),
+            alignment: Some(false),
+            diarize: true,
+            speaker_count: Some(2),
+            ..Default::default()
+        };
+        for lang in ["fr", "de", "fr"] {
+            assert!(options.add_target(lang.into()).is_ok());
+        }
+        assert_eq!(
+            options.targets,
+            [CuratedLanguage::French, CuratedLanguage::German]
+        );
+        assert!(options.add_target("unknown".into()).is_err());
+        let config = native_config(
+            "talk.wav".into(),
+            "cache".into(),
+            Some("en".into()),
+            &options,
+            false,
+        );
+        assert_eq!(config.asr.model_id, "base");
+        assert!(!config.alignment.enabled);
+        assert!(config.diarization.enabled);
+        assert_eq!(config.diarization.min_speakers, Some(2));
+        assert_eq!(config.diarization.max_speakers, Some(2));
+        native_whisperx::build_transcription_request(&config).expect("native diarization config");
+    }
+
+    #[test]
     fn cache_only_policy_applies_to_asr_alignment_and_translation() {
         let root = PathBuf::from("existing-model-cache");
-        let config = native_config("video.mp4".into(), root.clone(), None, true);
+        let config = native_config(
+            "video.mp4".into(),
+            root.clone(),
+            None,
+            &GenerationOptions::default(),
+            true,
+        );
         let translation = translation_config(root, true);
         assert!(config.asr.model_cache_only);
         assert!(config.alignment.model_cache_only);
@@ -845,7 +1038,13 @@ mod tests {
 
     #[test]
     fn native_output_config_does_not_write_files_and_empty_formats_reproduce_the_old_failure() {
-        let mut config = native_config("video.mp4".into(), "unused-test-cache".into(), None, false);
+        let mut config = native_config(
+            "video.mp4".into(),
+            "unused-test-cache".into(),
+            None,
+            &GenerationOptions::default(),
+            false,
+        );
         let response = TranscriptionPipelineResponse {
             accepted: true,
             operation: "transcribe".into(),
@@ -928,6 +1127,7 @@ mod tests {
         let app = AppState::new();
         let id = app
             .register_file(crate::RegisteredFile {
+                workspace: None,
                 path: "movie.mp4".into(),
                 mime_type: "video/mp4".into(),
                 kind: RegisteredFileKind::Video,
@@ -935,19 +1135,20 @@ mod tests {
             .ok()
             .unwrap();
         assert_eq!(
-            registered_video_path(&app, &id).ok().unwrap(),
+            registered_media(&app, &id).ok().unwrap().path,
             PathBuf::from("movie.mp4")
         );
-        assert!(registered_video_path(&app, "/etc/passwd").is_err());
+        assert!(registered_media(&app, "/etc/passwd").is_err());
         let subtitle = app
             .register_file(crate::RegisteredFile {
+                workspace: None,
                 path: "captions.srt".into(),
                 mime_type: "text/plain".into(),
                 kind: RegisteredFileKind::Subtitle,
             })
             .ok()
             .unwrap();
-        assert!(registered_video_path(&app, &subtitle).is_err());
+        assert!(registered_media(&app, &subtitle).is_err());
     }
 
     #[test]

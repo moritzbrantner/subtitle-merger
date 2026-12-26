@@ -49,6 +49,7 @@ export type SubtitleJob = {
   message: string
   sourceTrack: GeneratedTrack | null
   translationTrack: GeneratedTrack | null
+  additionalTranslationTracks?: GeneratedTrack[]
 }
 
 export type SubtitleJobProgress = {

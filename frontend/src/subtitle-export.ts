@@ -52,7 +52,7 @@ function subtitleData(document: SubtitleDocument, trackId: string): EditableSubt
     return item.data.cues.map((cue, cueIndex) => ({
       startMs: placementMs + cue.startMs,
       endMs: placementMs + cue.endMs,
-      text: cue.text,
+      text: cue.overrideText ?? cue.text,
       actor: cue.actor?.trim() || undefined,
       sourceOrder: itemIndex * 1_000_000 + cueIndex,
     }))
@@ -87,6 +87,7 @@ function normalizedCues(cues: ExportCue[]) {
       endMs: Math.max(cue.startMs, cue.endMs),
       text: cue.text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim(),
     }))
+    .filter(cue => cue.text.length > 0)
     .sort((left, right) =>
       left.startMs === right.startMs
         ? left.sourceOrder - right.sourceOrder
@@ -143,7 +144,7 @@ export function listEditableSubtitleTracks(
   return document.tracks.flatMap((track) => {
     const items = track.items.filter(isEditableSubtitleItem)
 
-    if (items.length === 0) {
+    if (!items.some(item => item.data.cues.some(cue => (cue.overrideText ?? cue.text).trim()))) {
       return []
     }
 
@@ -164,7 +165,8 @@ export function exportSubtitleTrack(
 ): SubtitleExport {
   const track = subtitleData(document, trackId)
   const languageSuffix = track.language ? `-${safeFilenamePart(track.language)}` : ''
-  const stem = `${safeFilenamePart(track.label)}${languageSuffix}`
+  const label = safeFilenamePart(track.label)
+  const stem = label.endsWith(languageSuffix) ? label : label + languageSuffix
 
   switch (format) {
     case 'srt':

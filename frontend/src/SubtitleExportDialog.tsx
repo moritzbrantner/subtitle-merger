@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button } from '@moritzbrantner/ui/components/stable/button'
 import {
   Dialog,
@@ -47,33 +47,11 @@ export function SubtitleExportDialog({
 }: SubtitleExportDialogProps) {
   const messages = getMessages(locale)
   const tracks = useMemo(() => listEditableSubtitleTracks(subtitleDocument), [subtitleDocument])
-  const [trackId, setTrackId] = useState('')
+  const [chosenTrack, setTrackId] = useState<string>()
+  const trackId = resolveExportTrackId(tracks, chosenTrack ? [chosenTrack] : selectedTrackIds) ?? ''
   const [format, setFormat] = useState<SubtitleExportFormat>('srt')
   const [error, setError] = useState<string>()
   const trackSelectRef = useRef<HTMLSelectElement>(null)
-  const wasOpenRef = useRef(false)
-
-  useEffect(() => {
-    const opening = open && !wasOpenRef.current
-    wasOpenRef.current = open
-
-    if (!opening) {
-      return
-    }
-
-    setTrackId(resolveExportTrackId(tracks, selectedTrackIds ?? []) ?? '')
-    setFormat('srt')
-    setError(undefined)
-  }, [open, selectedTrackIds, tracks])
-
-  useEffect(() => {
-    if (!open || tracks.some((track) => track.id === trackId)) {
-      return
-    }
-
-    setTrackId(resolveExportTrackId(tracks, selectedTrackIds ?? []) ?? '')
-  }, [open, selectedTrackIds, trackId, tracks])
-
   function exportTrack() {
     if (!trackId) {
       setError(messages.chooseTrack)

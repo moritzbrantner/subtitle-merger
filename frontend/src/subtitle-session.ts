@@ -5,6 +5,7 @@ import type {
 } from '@moritzbrantner/timeline-editor'
 import type { TimelineAudioItemData } from '@moritzbrantner/timeline-editor/audio'
 import type { TimelineTextItemData } from '@moritzbrantner/timeline-editor/text'
+
 import type { ReferenceVideoAudio } from './reference-video-audio'
 
 export type TimelineItemData = TimelineTextItemData | TimelineAudioItemData
@@ -21,20 +22,78 @@ function getLastCueEndMs(asset: SubtitleAsset): number {
   return Math.max(0, ...(asset.data?.cues ?? []).map((cue) => cue.endMs))
 }
 
-function getSpeakers(asset: SubtitleAsset): string[] {
-  const speakers: string[] = []
-  const seen = new Set<string>()
-
-  for (const cue of asset.data?.cues ?? []) {
-    const speaker = cue.actor?.trim()
-
-    if (speaker && !seen.has(speaker)) {
-      seen.add(speaker)
-      speakers.push(speaker)
-    }
+export function speakerIndex(cues: readonly { actor?: string }[]) {
+  const counts = new Map<string, number>()
+  for (const cue of cues) {
+    const actor = cue.actor?.trim()
+    if (actor) counts.set(actor, (counts.get(actor) ?? 0) + 1)
   }
+  return counts
+}
 
-  return speakers
+export type SpeakerEdit = {
+  trackId: string
+  name: string
+  target: { actor: string } | { itemId: string; index: number }
+}
+
+export function editSpeaker(document: SubtitleDocument, { trackId, name, target }: SpeakerEdit) {
+  const track = document.tracks.find((entry) => entry.id === trackId)
+  if (!track || track.locked) return document
+  const actor = name.trim() || undefined
+  let changed = false
+  const items = track.items.map((item) => {
+    if (item.data?.mediaType !== 'text' || item.locked) return item
+    const cues = item.data.cues?.map((cue, index) => {
+      const match =
+        'actor' in target
+          ? cue.actor?.trim() === target.actor
+          : item.id === target.itemId && index === target.index
+      if (!match || actor === cue.actor) return cue
+      changed = true
+      return { ...cue, actor }
+    })
+    return { ...item, data: { ...item.data, cues } }
+  })
+  if (!changed) return document
+  const updated = refreshSpeakers({ ...track, items })
+  return { ...document, tracks: document.tracks.map((entry) => (entry === track ? updated : entry)) }
+}
+
+// The timeline can remove or move whole clips independently of the cue editor.
+export function syncSpeakerLabels(before: SubtitleDocument, after: SubtitleDocument) {
+  if (before.tracks === after.tracks) return after
+  let changed = false
+  const tracks = after.tracks.map((track, i) => {
+    if (track.items === before.tracks[i]?.items || !Array.isArray(track.data?.speakers)) return track
+    const next = refreshSpeakers(track)
+    if (next !== track) changed = true
+    return next
+  })
+  return changed ? { ...after, tracks } : after
+}
+
+function refreshSpeakers(track: SubtitleDocument['tracks'][number]) {
+  const cues = track.items.flatMap((item) =>
+    item.data?.mediaType === 'text' ? (item.data.cues ?? []) : [],
+  )
+  const speakers = [...speakerIndex(cues).keys()]
+  const previous = track.data?.speakers
+  if (
+    Array.isArray(previous) &&
+    previous.length === speakers.length &&
+    previous.every((name, i) => name === speakers[i])
+  ) {
+    return track
+  }
+  const base = track.data?.exportLabel
+  const label = typeof base === 'string' ? getTrackLabel(base, speakers) : track.label
+  return {
+    ...track,
+    label,
+    data: { ...track.data, speakers },
+    items: track.items.map((item) => (item.label === track.label ? { ...item, label } : item)),
+  }
 }
 
 function getSpeakerSummary(speakers: string[]): string | undefined {
@@ -48,9 +107,9 @@ function getSpeakerSummary(speakers: string[]): string | undefined {
   return remaining > 0 ? `${visible.join(', ')} +${remaining}` : visible.join(', ')
 }
 
-function getTrackLabel(asset: SubtitleAsset, speakers: string[]): string {
+function getTrackLabel(label: string, speakers: string[]): string {
   const speakerSummary = getSpeakerSummary(speakers)
-  return speakerSummary ? `${asset.label} · ${speakerSummary}` : asset.label
+  return speakerSummary ? `${label} · ${speakerSummary}` : label
 }
 
 function createReferenceAudioTrack(
@@ -64,7 +123,7 @@ function createReferenceAudioTrack(
     label: referenceAudio.label,
     kind: 'audio',
     acceptsItemKinds: ['audio'],
-    height: 64,
+    height: 74,
     locked: true,
     data: { role: 'reference-audio' },
     items: [
@@ -72,12 +131,14 @@ function createReferenceAudioTrack(
         id: 'reference-audio-item',
         trackId,
         label: referenceAudio.label,
+        color: '#334761',
         startMs: 0,
         durationMs: Math.max(referenceVideoDurationMs, 1),
         kind: 'audio',
         locked: true,
         data: {
           mediaType: 'audio' as const,
+          color: '#82d9e8',
           waveform: referenceAudio.waveform,
           channels: referenceAudio.channels,
           sampleRate: referenceAudio.sampleRate,
@@ -108,8 +169,8 @@ export function buildSubtitleSession(
 ): SubtitleSession {
   const subtitleTracks = assets.map((asset) => {
     const trackId = `subtitle-${asset.id}`
-    const speakers = getSpeakers(asset)
-    const trackLabel = getTrackLabel(asset, speakers)
+    const speakers = [...speakerIndex(asset.data?.cues ?? []).keys()]
+    const trackLabel = getTrackLabel(asset.label, speakers)
     const cueSequenceDurationMs = Math.max(getLastCueEndMs(asset), 1)
 
     return {
@@ -117,7 +178,7 @@ export function buildSubtitleSession(
       label: trackLabel,
       kind: 'text',
       acceptsItemKinds: ['text', 'subtitle', 'caption'],
-      height: 72,
+      height: 44,
       data: {
         exportLabel: asset.label,
         speakers,
@@ -139,11 +200,7 @@ export function buildSubtitleSession(
   const itemIds = subtitleTracks.flatMap((track) => track.items.map((item) => item.id))
   const trackIds = subtitleTracks.map((track) => track.id)
   const baseDocument: SubtitleDocument = {
-    durationMs: Math.max(
-      referenceVideoDurationMs,
-      ...assets.map(getLastCueEndMs),
-      1_000,
-    ),
+    durationMs: Math.max(referenceVideoDurationMs, ...assets.map(getLastCueEndMs), 1_000),
     currentTimeMs: 0,
     tracks: subtitleTracks,
   }

@@ -1,5 +1,12 @@
+import { LoaderCircle, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { fetchGenerationPreflight, type GenerationPreflight } from '../generation/client'
+
+import {
+  fetchGenerationPreflight,
+  whisperModels,
+  type GenerationSettings,
+  type GenerationPreflight,
+} from '../generation/client'
 import { formatLanguageName, type AppMessages, type Locale } from '../localization'
 
 const languageOptions = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'] as const
@@ -7,27 +14,39 @@ const languageOptions = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'] as cons
 type GenerationPanelProps = {
   messages: AppMessages
   locale: Locale
-  sourceLanguage: string
-  targetLanguage: string
-  diarize: boolean
+  settings: GenerationSettings
+  onChange: (settings: GenerationSettings) => void
   isGenerating: boolean
   generationMessage?: string
-  onSourceLanguageChange: (language: string) => void
-  onTargetLanguageChange: (language: string) => void
-  onDiarizeChange: (enabled: boolean) => void
+  onCancel: () => void
   onGenerate: () => void
 }
 
 export function GenerationPanel({
-  messages, locale, sourceLanguage, targetLanguage, diarize, isGenerating, generationMessage,
-  onSourceLanguageChange, onTargetLanguageChange, onDiarizeChange, onGenerate,
+  messages,
+  locale,
+  settings,
+  onChange,
+  isGenerating,
+  generationMessage,
+  onGenerate,
+  onCancel,
 }: GenerationPanelProps) {
+  const { model, alignment, diarize, speakerCount, sourceLanguage, targetLanguages } = settings
+  const change = (patch: Partial<GenerationSettings>) => onChange({ ...settings, ...patch })
+  const available = languageOptions.filter(
+    (code) => code !== sourceLanguage && !targetLanguages.includes(code),
+  )
   const [readiness, setReadiness] = useState<GenerationPreflight>()
   const [readinessError, setReadinessError] = useState<string>()
   useEffect(() => {
     const controller = new AbortController()
     void fetchGenerationPreflight(fetch, controller.signal).then(
-      (value) => { if (!controller.signal.aborted) { setReadiness(value) } },
+      (value) => {
+        if (!controller.signal.aborted) {
+          setReadiness(value)
+        }
+      },
       (error: unknown) => {
         if (!controller.signal.aborted) {
           setReadinessError(error instanceof Error ? error.message : messages.jobPhases.failed)
@@ -39,69 +58,148 @@ export function GenerationPanel({
 
   return (
     <section className="generation-panel" aria-labelledby="generation-heading">
-      <div>
-        <p className="eyebrow">{messages.automaticSubtitles}</p>
-        <h2 id="generation-heading">{messages.generateSubtitles}</h2>
-        <p>{messages.generationDescription}</p>
-        {readiness ? (
-          <p>
+      <h2 id="generation-heading">{messages.transcriptionSettings}</h2>
+      <div className="language-pair">
+        <label>
+          {messages.model}
+          <select
+            value={model}
+            disabled={isGenerating}
+            onChange={(event) => {
+              const selected = whisperModels.find((id) => id === event.target.value)
+              if (selected) change({ model: selected })
+            }}
+          >
+            {whisperModels.map((id) => (
+              <option key={id} value={id}>
+                Whisper {id[0].toUpperCase() + id.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {messages.sourceLanguage}
+          <select
+            value={sourceLanguage}
+            disabled={isGenerating}
+            onChange={(event) => {
+              const language = event.currentTarget.value
+              change({
+                sourceLanguage: language,
+                targetLanguages: language ? targetLanguages.filter((code) => code !== language) : [],
+              })
+            }}
+          >
+            <option value="">{messages.noSourceLanguage}</option>
+            {languageOptions.map((code) => (
+              <option key={code} value={code}>
+                {formatLanguageName(locale, code)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="generation-switches">
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={alignment}
+            disabled={isGenerating}
+            onChange={(event) => change({ alignment: event.target.checked })}
+          />
+          {messages.wordAlignment}
+        </label>
+        {readiness?.diarizationAvailable && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={diarize}
+              disabled={isGenerating}
+              onChange={(event) => change({ diarize: event.target.checked })}
+            />
+            {messages.identifySpeakers}
+          </label>
+        )}
+      </div>
+      {diarize && (
+        <div className="speaker-count">
+          <label>
+            {messages.speakerCount}
+            <select
+              value={speakerCount ?? ''}
+              disabled={isGenerating}
+              onChange={(event) => change({ speakerCount: Number(event.target.value) || undefined })}
+            >
+              <option value="">Auto</option>
+              {Array.from({ length: 32 }, (_, i) => (
+                <option key={i + 1}>{i + 1}</option>
+              ))}
+            </select>
+          </label>
+          <small>{messages.diarizationHint}</small>
+        </div>
+      )}
+      <div className="translation-options">
+        <label>
+          {messages.translateTo}
+          <select
+            value=""
+            disabled={isGenerating || !sourceLanguage || !available.length}
+            onChange={(event) => change({ targetLanguages: [...targetLanguages, event.target.value] })}
+          >
+            <option value="" disabled>
+              {targetLanguages.length ? messages.addLanguage : messages.noTranslation}
+            </option>
+            {available.map((code) => (
+              <option key={code} value={code}>
+                {formatLanguageName(locale, code)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {targetLanguages.map((code) => (
+          <button
+            type="button"
+            className="secondary"
+            key={code}
+            disabled={isGenerating}
+            aria-label={messages.removeLanguage + ' ' + formatLanguageName(locale, code)}
+            onClick={() =>
+              change({ targetLanguages: targetLanguages.filter((language) => language !== code) })
+            }
+          >
+            {formatLanguageName(locale, code)} <X size={12} />
+          </button>
+        ))}
+      </div>
+      {!sourceLanguage && <small>{messages.translateHint}</small>}
+      <button className="primary generate-button" disabled={isGenerating} onClick={onGenerate}>
+        {isGenerating ? <LoaderCircle className="spin" /> : <Sparkles />}
+        {isGenerating ? messages.generationRunning : messages.generateSubtitles}
+      </button>
+      {isGenerating && (
+        <button className="secondary" onClick={onCancel}>
+          {messages.cancel}
+        </button>
+      )}
+      {(generationMessage || readinessError) && (
+        <p className="generation-status" role="status">
+          {generationMessage || readinessError}
+        </p>
+      )}
+      {readiness && (
+        <details>
+          <summary>
             {readiness.modelDownloadsAutomatic
               ? messages.modelSetupNotice
               : messages.modelCacheOnlyNotice}
+          </summary>
+          <p>
+            {messages.modelCache} · {readiness.cacheDir}
           </p>
-        ) : null}
-        {readiness ? (
-          <details>
-            <summary>{messages.modelCache}</summary>
-            <p style={{ overflowWrap: 'anywhere' }}>{readiness.cacheDir}</p>
-          </details>
-        ) : null}
-      </div>
-      <label>
-        {messages.sourceLanguage}
-        <select
-          value={sourceLanguage}
-          disabled={isGenerating}
-          onChange={(event) => onSourceLanguageChange(event.currentTarget.value)}
-        >
-          <option value="">{messages.noSourceLanguage}</option>
-          {languageOptions.map((code) => (
-            <option key={code} value={code}>{formatLanguageName(locale, code)}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        {messages.translateTo}
-        <select
-          value={targetLanguage}
-          disabled={isGenerating || !sourceLanguage}
-          onChange={(event) => onTargetLanguageChange(event.currentTarget.value)}
-        >
-          <option value="">{messages.noTranslation}</option>
-          {languageOptions.map((code) => (
-            <option key={code} value={code}>{formatLanguageName(locale, code)}</option>
-          ))}
-        </select>
-      </label>
-      <label className="checkbox-label">
-        <input
-          type="checkbox"
-          checked={diarize}
-          disabled={isGenerating || !readiness?.diarizationAvailable}
-          aria-describedby="speaker-availability"
-          onChange={(event) => onDiarizeChange(event.currentTarget.checked)}
-        />
-        {messages.identifySpeakers}
-      </label>
-      {!readiness?.diarizationAvailable ? (
-        <p id="speaker-availability">{messages.speakerUnavailable}</p>
-      ) : null}
-      <button className="generate-button" type="button" disabled={isGenerating} onClick={onGenerate}>
-        {isGenerating ? messages.generationRunning : messages.generateSubtitles}
-      </button>
-      {generationMessage || readinessError ? (
-        <p className="generation-status" role="status">{generationMessage || readinessError}</p>
-      ) : null}
+          {!readiness.diarizationAvailable && <p>{messages.speakerUnavailable}</p>}
+        </details>
+      )}
     </section>
   )
 }
