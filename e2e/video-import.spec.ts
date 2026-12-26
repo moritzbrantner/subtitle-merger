@@ -406,16 +406,16 @@ test('keeps short cues compact, wraps long edits, and preserves cue numbers duri
   await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
   await page.goto('/')
   await loadVideoByPath(page, fixturePath)
-  await page
-    .getByLabel('Import subtitles', { exact: true })
-    .and(page.locator('input'))
-    .setInputFiles({
-      name: 'lines.srt',
-      mimeType: 'application/x-subrip',
-      buffer: Buffer.from(
-        '1\n00:00:00,000 --> 00:00:00,500\nFirst\n\n2\n00:00:00,500 --> 00:00:01,000\nSecond\n',
-      ),
-    })
+  const picking = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import subtitles', exact: true }).click()
+  const picker = await picking
+  await picker.setFiles({
+    name: 'lines.srt',
+    mimeType: 'application/x-subrip',
+    buffer: Buffer.from(
+      '1\n00:00:00,000 --> 00:00:00,500\nFirst\n\n2\n00:00:00,500 --> 00:00:01,000\nSecond\n',
+    ),
+  })
   const panel = page.getByRole('complementary', { name: 'Subtitles' })
   const rows = panel.getByRole('article')
   await expect(rows).toHaveCount(2)
