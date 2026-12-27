@@ -8,7 +8,9 @@ export function historyShortcut(event: KeyboardEvent): HistoryDirection | undefi
   if (target instanceof Element) {
     if (target.closest('dialog, [role="dialog"], [role="alertdialog"]')) return
     if (
-      target.closest('input, textarea, [contenteditable="true"]') &&
+      target.closest(
+        'input:not([type="checkbox"], [type="color"], [type="range"], [type="radio"]), textarea, [contenteditable="true"]',
+      ) &&
       !target.closest('[data-live-edit]')
     )
       return

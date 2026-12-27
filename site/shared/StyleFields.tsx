@@ -1,3 +1,4 @@
+import { NumberField } from './NumberField'
 import {
   defaultStyle,
   alignments,
@@ -164,22 +165,13 @@ export function StyleFields({
         return (
           <label key={key} data-custom={custom(key)}>
             {label}
-            <input
-              type="number"
-              key={value[key]}
+            <NumberField
+              label={label}
+              value={value[key]}
               min={key === 'fontSize' ? 1 : 0}
               max={key === 'fontSize' ? 500 : 30}
               step={key === 'fontSize' ? 1 : 0.5}
-              defaultValue={value[key]}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') e.currentTarget.value = String(value[key])
-                if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
-              }}
-              onBlur={(e) => {
-                const field = e.currentTarget
-                if (!field.value || !field.validity.valid) field.value = String(value[key])
-                else if (field.valueAsNumber !== value[key]) onChange({ [key]: field.valueAsNumber })
-              }}
+              onCommit={(n) => onChange({ [key]: n })}
             />
           </label>
         )

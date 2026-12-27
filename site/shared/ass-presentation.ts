@@ -1,3 +1,4 @@
+import { readEffects } from './cue-effects'
 import {
   alignments,
   defaultStyle,
@@ -66,13 +67,14 @@ function dialogue(text: string, name: string, width: number, height: number) {
         fields.set(key, value)
     }
   }
-  return { name, overrides: readStyle(fields), placement }
+  return { name, overrides: readStyle(fields), placement, text, width, height }
 }
 
 // The two text parsers expose different subsets of ASS. Keep the style table
 // and explicit tags separate so a later master edit can still cascade.
 export function readAssPresentation(source: string) {
   const styles = new Map<string, Overrides>()
+  const secondary = new Map<string, string>()
   const events: ReturnType<typeof dialogue>[] = []
   let section = ''
   let format: string[] = []
@@ -99,7 +101,11 @@ export function readAssPresentation(source: string) {
       const values = value.split(',')
       const fields = new Map(format.map((name, i) => [name, values[i]?.trim() ?? '']))
       const name = fields.get('name')?.toLowerCase()
-      if (name) styles.set(name, readStyle(fields))
+      if (name) {
+        styles.set(name, readStyle(fields))
+        const pending = color(fields.get('secondarycolour'))
+        if (pending) secondary.set(name, pending)
+      }
     }
     if (key === 'dialogue' && section === '[events]') {
       const values = value.split(',')
@@ -127,7 +133,13 @@ export function readAssPresentation(source: string) {
           if (named[key] !== current[key]) Object.assign(overrides, { [key]: named[key] })
         }
       }
-      return { style: { ...overrides, ...event?.overrides }, placement: event?.placement }
+      const effects =
+        event && readEffects(event.text, event.width, event.height, secondary.get(event.name))
+      return {
+        style: { ...overrides, ...event?.overrides },
+        placement: event?.placement,
+        ...(effects && { effects }),
+      }
     },
   }
 }
