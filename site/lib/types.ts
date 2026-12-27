@@ -1,7 +1,9 @@
+import type { CueEffects } from "../shared/cue-effects";
 import type { Overrides } from "../shared/subtitle-style";
 import type { CuePlacement } from "./editor-interaction";
 
 export type Cue = {
+  effects?: CueEffects;
   style?: Overrides;
   placement?: CuePlacement;
   startMs: number;

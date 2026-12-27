@@ -1,5 +1,6 @@
-import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 
+import { effectFrame } from "../shared/cue-effects";
 import { SubtitleSelectionBar } from "./SubtitleSelectionBar";
 import { VideoSubtitleCue } from "./VideoSubtitleCue";
 import type { CuePlacement } from "../lib/editor-interaction";
@@ -63,6 +64,22 @@ export function PreviewPanel({
   onBeginInlineEdit,
   onCommitInlineEdit,
 }: Props) {
+  // The media timeupdate event alone is too coarse for karaoke sweeps.
+  const [playing, setPlaying] = useState(false);
+  const [frameTime, setFrameTime] = useState<number>();
+  const animated = visibleCues.some(({ cue }) => cue.effects);
+  useEffect(() => {
+    if (!playing || !animated || !videoUrl) return;
+    let frame = 0;
+    function tick() {
+      const video = videoRef.current;
+      if (!video || video.paused) return;
+      setFrameTime(video.currentTime * 1000);
+      frame = requestAnimationFrame(tick);
+    }
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [playing, animated, videoUrl, videoRef]);
   const [unplayableUrl, setUnplayableUrl] = useState("");
   const referenceTrack = tracks.find((track) => track.enabled) ?? tracks[0];
   const previousLine = referenceTrack && adjacentLine(referenceTrack, positionMs, -1);
@@ -85,19 +102,26 @@ export function PreviewPanel({
       <div className={`video-stage${videoUrl ? "" : tracks.length > 0 ? " is-mock" : " is-empty"}`}>
         {videoUrl || tracks.length > 0 ? (
           <>
-            {videoUrl ? <video
-              ref={videoRef}
-              src={videoUrl}
-              controls
-              onError={() => setUnplayableUrl(videoUrl)}
-              playsInline
-              onTimeUpdate={(event) => onPositionChange(event.currentTarget.currentTime * 1000)}
-              onLoadedMetadata={(event) => {
-                if (Number.isFinite(event.currentTarget.duration)) {
-                  onDurationChange(event.currentTarget.duration * 1000);
-                }
-              }}
-            /> : null}
+            {videoUrl ? (
+              <video
+                ref={videoRef}
+                src={videoUrl}
+                controls
+                onError={() => setUnplayableUrl(videoUrl)}
+                playsInline
+                onPlay={() => setPlaying(true)}
+                onPause={() => {
+                  setPlaying(false);
+                  setFrameTime(undefined);
+                }}
+                onTimeUpdate={(event) => onPositionChange(event.currentTarget.currentTime * 1000)}
+                onLoadedMetadata={(event) => {
+                  if (Number.isFinite(event.currentTarget.duration)) {
+                    onDurationChange(event.currentTarget.duration * 1000);
+                  }
+                }}
+              />
+            ) : null}
             {!videoUrl && visibleCues.length === 0 ? (
               <p className="stage-hint">No text at this time.</p>
             ) : null}
@@ -105,6 +129,12 @@ export function PreviewPanel({
               <div className="subtitle-overlay" aria-live="off">
                 {visibleCues.map(({ track, cue, cueIndex }) => {
                   const key = cueDraftKey(track.id, cueIndex);
+                  const elapsed =
+                    (playing && animated ? (frameTime ?? positionMs) : positionMs) -
+                    track.offsetMs -
+                    cue.startMs;
+                  const duration = cue.endMs - cue.startMs;
+                  const { point, opacity } = effectFrame(cue.effects, elapsed, duration);
                   const editing = selectionMatches(inlineCueEdit, track.id, cueIndex);
                   return (
                     <VideoSubtitleCue
@@ -113,8 +143,14 @@ export function PreviewPanel({
                       trackTitle={track.title}
                       cueIndex={cueIndex}
                       text={cue.text}
+                      elapsed={elapsed}
+                      duration={duration}
+                      opacity={opacity}
+                      karaoke={cue.effects?.karaoke}
+                      moving={!!point}
                       style={resolveStyle(masterStyle, cue.style)}
                       placement={
+                        point ??
                         cue.placement ??
                         stackedCuePlacement(
                           tracks,

@@ -1,5 +1,5 @@
 use super::document::{DocumentFormat, parse_document};
-use super::source_rewrite::serialize_edited_document;
+use super::source_rewrite::serialize_changed_cues;
 use super::{push_json_string, return_json};
 
 const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
@@ -187,10 +187,8 @@ fn apply_drift_correction(source: &[u8], anchors: DriftAnchors) -> Result<String
         cue.end_ms = end_ms;
     }
 
-    let mut content = serialize_edited_document(source, &document, 0)?;
-    for cue_index in 1..document.cues.len() {
-        content = serialize_edited_document(content.as_bytes(), &document, cue_index)?;
-    }
+    let indices: Vec<_> = (0..document.cues.len()).collect();
+    let content = serialize_changed_cues(source, &document, &indices)?;
 
     let reparsed = parse_document(content.as_bytes());
     let roundtrips = reparsed.warnings.is_empty()

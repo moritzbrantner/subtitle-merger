@@ -3,7 +3,9 @@ import type { TimelineTextAlignment } from '@moritzbrantner/timeline-editor/text
 import { AudioLines, Film, Pause, Play, StepBack, StepForward } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { positionTransform } from '../../../site/shared/cue-effects'
 import { previewStyle } from '../../../site/shared/subtitle-style'
+import { TimedText } from '../../../site/shared/TimedText'
 import type { AppMessages } from '../localization'
 import { getActiveSubtitlePreviewCues, type ActiveSubtitlePreviewCue } from '../subtitle-preview'
 import type { SubtitleDocument } from '../subtitle-session'
@@ -55,10 +57,20 @@ function SubtitlePreviewCue({ activeCue }: { activeCue: ActiveSubtitlePreviewCue
       className="subtitle-preview-cue"
       data-testid="subtitle-preview-cue"
       data-track-id={activeCue.trackId}
-      style={{ ...previewStyle(activeCue.style), backgroundColor: activeCue.cue.backgroundColor }}
+      style={{
+        ...previewStyle(activeCue.style),
+        opacity: activeCue.opacity,
+        backgroundColor: activeCue.cue.backgroundColor,
+      }}
     >
       {activeCue.cue.actor && <strong>{activeCue.cue.actor}: </strong>}
-      {activeCue.cue.overrideText ?? activeCue.cue.text}
+      <TimedText
+        text={activeCue.cue.overrideText ?? activeCue.cue.text}
+        karaoke={activeCue.cue.effects?.karaoke}
+        elapsed={activeCue.elapsed}
+        duration={activeCue.cue.endMs - activeCue.cue.startMs}
+        color={activeCue.style.color}
+      />
     </div>
   )
 }
@@ -89,18 +101,14 @@ function SubtitlePreviewOverlay({ cues }: { cues: ActiveSubtitlePreviewCue[] }) 
       ))}
       {positionedCues.map((activeCue) => {
         const fallback = getAlignmentPosition(activeCue.alignment)
-        const x = Number.isFinite(activeCue.cue.positionX)
-          ? Math.min(100, Math.max(0, activeCue.cue.positionX!))
-          : fallback.x
-        const y = Number.isFinite(activeCue.cue.positionY)
-          ? Math.min(100, Math.max(0, activeCue.cue.positionY!))
-          : fallback.y
+        const x = Number.isFinite(activeCue.cue.positionX) ? activeCue.cue.positionX! : fallback.x
+        const y = Number.isFinite(activeCue.cue.positionY) ? activeCue.cue.positionY! : fallback.y
 
         return (
           <div
             key={activeCue.key}
             className="subtitle-preview-group subtitle-preview-positioned"
-            style={{ left: `${x}%`, top: `${y}%` }}
+            style={{ transform: positionTransform(activeCue.alignment), left: `${x}%`, top: `${y}%` }}
           >
             <SubtitlePreviewCue activeCue={activeCue} />
           </div>

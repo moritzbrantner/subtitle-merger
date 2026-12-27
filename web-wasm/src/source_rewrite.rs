@@ -1,21 +1,49 @@
 use super::document::{DocumentFormat, SubtitleDocument, serialize_document};
 use super::{decode_text, parse_timestamp};
 
-pub(super) fn serialize_edited_document(
+// Walk the original and canonical streams once, retaining comments, metadata,
+// and the original formatting of every untouched block.
+pub(super) fn serialize_changed_cues(
     source: &[u8],
     document: &SubtitleDocument,
-    cue_index: usize,
+    indices: &[usize],
 ) -> Result<String, String> {
     let source = normalize_newlines(&decode_text(source));
     let canonical = serialize_document(document);
-
-    match document.format.clone() {
-        DocumentFormat::Srt => replace_timed_block(&source, &canonical, cue_index, false),
-        DocumentFormat::WebVtt => replace_timed_block(&source, &canonical, cue_index, true),
-        DocumentFormat::Ass | DocumentFormat::Ssa => {
-            replace_dialogue_line(&source, &canonical, cue_index)
+    let dialogue = matches!(document.format, DocumentFormat::Ass | DocumentFormat::Ssa);
+    let separator = if dialogue { "\n" } else { "\n\n" };
+    let is_cue = |block: &&str| {
+        if dialogue {
+            block.trim_start().starts_with("Dialogue:")
+        } else {
+            !(document.format == DocumentFormat::WebVtt && is_webvtt_metadata_block(block))
+                && block.lines().any(is_timing_line)
         }
+    };
+    let mut rendered = canonical.split(separator).filter(is_cue);
+    let mut changes = indices.iter().copied().peekable();
+    let mut index = 0;
+    let mut output = String::with_capacity(source.len());
+    for (i, block) in source.split(separator).enumerate() {
+        if i > 0 {
+            output.push_str(separator);
+        }
+        if !is_cue(&block) {
+            output.push_str(block);
+            continue;
+        }
+        let replacement = rendered.next().ok_or("Missing serialized cue.")?;
+        if changes.next_if_eq(&index).is_some() {
+            output.push_str(replacement);
+        } else {
+            output.push_str(block);
+        }
+        index += 1;
     }
+    if changes.peek().is_some() || index != document.cues.len() {
+        return Err("Could not locate all edited cues in the source document.".into());
+    }
+    Ok(output)
 }
 
 pub(super) fn serialize_split_document(
@@ -56,24 +84,6 @@ pub(super) fn serialize_merged_document(
 
 fn normalize_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-fn replace_timed_block(
-    source: &str,
-    canonical: &str,
-    cue_index: usize,
-    webvtt: bool,
-) -> Result<String, String> {
-    let source_range = timed_block_range(source, cue_index, webvtt)
-        .ok_or_else(|| "Could not locate the edited cue in the source document.".to_string())?;
-    let canonical_range = timed_block_range(canonical, cue_index, webvtt)
-        .ok_or_else(|| "Could not locate the edited cue in the serialized document.".to_string())?;
-
-    Ok(replace_range(
-        source,
-        source_range,
-        &canonical[canonical_range.0..canonical_range.1],
-    ))
 }
 
 fn replace_timed_block_with_pair(
@@ -153,25 +163,6 @@ fn is_timing_line(line: &str) -> bool {
         return false;
     };
     parse_timestamp(start.trim()).is_some() && parse_timestamp(end.trim()).is_some()
-}
-
-fn replace_dialogue_line(
-    source: &str,
-    canonical: &str,
-    cue_index: usize,
-) -> Result<String, String> {
-    let source_range = dialogue_line_range(source, cue_index).ok_or_else(|| {
-        "Could not locate the edited ASS/SSA cue in the source document.".to_string()
-    })?;
-    let canonical_range = dialogue_line_range(canonical, cue_index).ok_or_else(|| {
-        "Could not locate the edited ASS/SSA cue in the serialized document.".to_string()
-    })?;
-
-    Ok(replace_range(
-        source,
-        source_range,
-        &canonical[canonical_range.0..canonical_range.1],
-    ))
 }
 
 fn replace_dialogue_line_with_pair(
@@ -264,7 +255,7 @@ mod tests {
         document.cues[0].raw_text = "Edited one".into();
         document.cues[0].text = "Edited one".into();
 
-        let output = serialize_edited_document(source, &document, 0).unwrap();
+        let output = serialize_changed_cues(source, &document, &[0]).unwrap();
         let first_cue = output.find("cue-a").unwrap();
         let note = output.find("NOTE between cues").unwrap();
         let second_cue = output.find("cue-b").unwrap();
@@ -283,7 +274,7 @@ mod tests {
         document.cues[1].raw_text = "Edited two".into();
         document.cues[1].text = "Edited two".into();
 
-        let output = serialize_edited_document(source, &document, 1).unwrap();
+        let output = serialize_changed_cues(source, &document, &[1]).unwrap();
         let first_cue = output.find("Dialogue:0,0:00:01.00").unwrap();
         let comment = output.find("Comment:0,0:00:02.00").unwrap();
         let second_cue = output.find("Dialogue:0,0:00:03.25").unwrap();

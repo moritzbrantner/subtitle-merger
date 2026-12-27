@@ -8,18 +8,29 @@ import {
   Play,
   Plus,
   Search,
+  Scissors,
   Trash2,
   Type,
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
+import { initialTools } from '../../../site/shared/cue-tools'
+import { EditTools, editLabel } from '../../../site/shared/EditTools'
+import { EffectFields, effectLabel } from '../../../site/shared/EffectFields'
 import { StyleFields, styleLabels } from '../../../site/shared/StyleFields'
 import { defaultStyle, resolveStyle, type SubtitleStyle } from '../../../site/shared/subtitle-style'
 import type { AppMessages, Locale } from '../localization'
 import { speakerIndex, type SpeakerEdit, type SubtitleDocument } from '../subtitle-session'
 import { clearCueStyle, cueOverrides } from '../subtitle-style'
-import { cueCommand, type CueCommand, type CueItem } from './cue-edit'
+import {
+  changeLines,
+  splitLine,
+  joinLines,
+  cueCommand,
+  type CueCommand,
+  type CueItem,
+} from './cue-edit'
 import { SpeakerField } from './SpeakerField'
 import { Timecode } from './Timecode'
 
@@ -43,6 +54,7 @@ function CueRow({
   changeSpeaker,
   position,
   onEditing,
+  onCursor,
   onSelect,
   time,
   duration,
@@ -54,6 +66,7 @@ function CueRow({
   speakerColor?: string
   row: Row
   position: number
+  onCursor: (offset: number) => void
   onEditing: (key?: string) => void
   onSelect: () => void
 }) {
@@ -68,7 +81,12 @@ function CueRow({
   const setStart = (ms: number) => update({ startMs: ms - item.startMs })
   const setEnd = (ms: number) => update({ endMs: ms - item.startMs })
   return (
-    <article className="cue" onFocusCapture={onSelect} aria-current={time >= start && time < end}>
+    <article
+      data-number={position}
+      className="cue"
+      onFocusCapture={onSelect}
+      aria-current={time >= start && time < end}
+    >
       <button
         className="cue-number"
         title={messages.seek}
@@ -146,7 +164,11 @@ function CueRow({
               seek(start)
             }
           }}
-          onBlur={() => onEditing()}
+          onSelect={(e) => onCursor(e.currentTarget.selectionStart)}
+          onBlur={(e) => {
+            onCursor(e.currentTarget.selectionStart)
+            onEditing()
+          }}
           onChange={(event) =>
             update({ text: event.target.value, overrideText: undefined }, typingGroup.current)
           }
@@ -174,17 +196,21 @@ export function CueEditor({
   locale,
   masterStyle = defaultStyle,
   setMasterStyle,
+  editTrack,
   ...props
 }: EditorProps & {
   children: ReactNode
   locale: Locale
   masterStyle?: SubtitleStyle
+  editTrack: (track: EditorProps['track']) => void
   setMasterStyle: (style: SubtitleStyle) => void
 }) {
-  const [showStyle, setShowStyle] = useState(false)
+  const [inspector, setInspector] = useState<'style' | 'effects' | 'speakers' | 'tools'>()
+  const showStyle = inspector === 'style'
+  const showSpeakers = inspector === 'speakers'
   const [individual, setIndividual] = useState(false)
   const { messages, time, duration, edit, seek } = props
-  const [showSpeakers, setShowSpeakers] = useState(false)
+
   const orderedRows = useMemo(
     () =>
       track.items
@@ -196,6 +222,16 @@ export function CueEditor({
         .map((row, i) => ({ ...row, position: i + 1 })),
     [track.items],
   )
+  const lines = useMemo(
+    () =>
+      orderedRows.map(({ item, cue }) => ({
+        startMs: item.startMs + cue.startMs,
+        endMs: item.startMs + cue.endMs,
+        text: cue.overrideText ?? cue.text,
+        minMs: item.startMs,
+      })),
+    [orderedRows],
+  )
   const speakers = useMemo(() => speakerIndex(orderedRows.map((row) => row.cue)), [orderedRows])
   const speakerColors = useMemo(
     () =>
@@ -203,22 +239,27 @@ export function CueEditor({
     [speakers],
   )
   const hasSpeakers = showSpeakers || speakers.size > 0
-  const [search, setSearch] = useState('')
+  const [tools, setTools] = useState(initialTools)
+  const search = tools.query
+  const setSearch = (query: string) => setTools((old) => ({ ...old, query }))
+  const cursor = useRef<{ cue: TimelineTextCue; offset: number } | undefined>(undefined)
+  const find = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState<string>()
   const [focusedCue, setFocusedCue] = useState<string>()
   const [page, setPage] = useState(0)
   const [follow, setFollow] = useState(true)
   const list = useRef<HTMLDivElement>(null)
   const rows = useMemo(() => {
-    const query = search.trim().toLowerCase()
+    const query = tools.matchCase ? search : search.toLowerCase()
+    const matches = (value: string) => (tools.matchCase ? value : value.toLowerCase()).includes(query)
     if (!query) return orderedRows
     return orderedRows.filter(
       ({ cue, item, index }) =>
         editing === item.id + '-' + index ||
-        cue.actor?.toLowerCase().includes(query) ||
-        (cue.overrideText ?? cue.text).toLowerCase().includes(query),
+        (cue.actor && matches(cue.actor)) ||
+        matches(cue.overrideText ?? cue.text),
     )
-  }, [orderedRows, search, editing])
+  }, [orderedRows, search, editing, tools.matchCase])
   const activeIndex =
     follow && !search
       ? rows.findLastIndex(({ cue, item, index }) =>
@@ -260,6 +301,67 @@ export function CueEditor({
       container.scrollTop += cueBounds.top - bounds.top
     }
   }, [activeIndex, offset])
+  const selectedIndex = (selected?.position ?? 1) - 1
+  const next = orderedRows[selectedIndex + 1]
+  function go(index: number) {
+    const target = orderedRows[index]
+    if (!target) return
+    if (!rows.includes(target)) setSearch('')
+    setFocusedCue(target.item.id + '-' + target.index)
+    setPage(Math.floor(Math.max(0, rows.indexOf(target)) / pageSize))
+    seek(target.item.startMs + target.cue.startMs)
+    requestAnimationFrame(() =>
+      list.current
+        ?.querySelector('[data-number="' + target.position + '"]')
+        ?.scrollIntoView({ block: 'nearest' }),
+    )
+  }
+  function split() {
+    if (!selected) return
+    editTrack(
+      splitLine(
+        track,
+        selected,
+        time,
+        cursor.current?.cue === selected.cue ? cursor.current.offset : undefined,
+      ),
+    )
+  }
+  function merge() {
+    if (selected) editTrack(joinLines(track, selected, next))
+  }
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !(event.ctrlKey || event.metaKey || event.altKey) ||
+        document.querySelector('[role=dialog],dialog[open]')
+      )
+        return
+      const key = event.key.toLowerCase()
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (key === 'f' || key === 'h') {
+          event.preventDefault()
+          if (key === 'h') setInspector('tools')
+          find.current?.focus()
+          find.current?.select()
+        } else if (key === 'enter' && event.target instanceof HTMLTextAreaElement) {
+          event.preventDefault()
+          if (event.shiftKey) merge()
+          else split()
+        }
+      } else if (event.altKey && (key === 'arrowdown' || key === 'arrowup') && rows.length) {
+        event.preventDefault()
+        go(
+          rows[(rows.indexOf(selected!) + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length]!
+            .position - 1,
+        )
+      }
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  })
   const item =
     track.items.findLast((entry) => entry.data?.mediaType === 'text' && entry.startMs <= time) ??
     track.items.find((entry) => entry.data?.mediaType === 'text')
@@ -297,7 +399,18 @@ export function CueEditor({
           <label className="search">
             <Search size={16} />
             <input
+              ref={find}
               type="search"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && rows.length) {
+                  const row =
+                    rows[
+                      (rows.indexOf(selected!) + (event.shiftKey ? -1 : 1) + rows.length) % rows.length
+                    ]!
+                  go(row.position - 1)
+                }
+                if (event.key === 'Escape') setSearch('')
+              }}
               aria-label={messages.find}
               value={search}
               placeholder={messages.find}
@@ -308,23 +421,38 @@ export function CueEditor({
             />
           </label>
           <button
+            title={editLabel(locale) + ' (Ctrl+H)'}
+            aria-label={editLabel(locale)}
+            aria-pressed={inspector === 'tools'}
+            onClick={() => setInspector(inspector === 'tools' ? undefined : 'tools')}
+          >
+            <Scissors />
+          </button>
+          <button
             aria-pressed={showStyle}
             aria-label={styleLabels(locale).style}
             title={styleLabels(locale).style}
             onClick={() => {
-              setShowStyle(!showStyle)
-              setShowSpeakers(false)
+              setInspector(showStyle ? undefined : 'style')
             }}
           >
             <Type />
+          </button>
+          <button
+            aria-pressed={inspector === 'effects'}
+            disabled={!selected}
+            title={effectLabel(locale)}
+            aria-label={effectLabel(locale)}
+            onClick={() => setInspector(inspector === 'effects' ? undefined : 'effects')}
+          >
+            <i>ƒx</i>
           </button>
           <button
             aria-pressed={showSpeakers}
             title={messages.speakerIndex}
             aria-label={messages.speakerIndex}
             onClick={() => {
-              setShowSpeakers(!showSpeakers)
-              setShowStyle(false)
+              setInspector(showSpeakers ? undefined : 'speakers')
             }}
           >
             <Users />
@@ -348,6 +476,43 @@ export function CueEditor({
           </button>
         </div>
       </div>
+      {inspector === 'tools' && (
+        <EditTools
+          locale={locale}
+          lines={lines}
+          externalSearch
+          index={selectedIndex}
+          options={tools}
+          setOptions={setTools}
+          go={go}
+          disabled={!!track.locked || orderedRows.some((row) => row.item.locked)}
+          limit={duration}
+          canSplit={
+            !!selected &&
+            time > selected.item.startMs + selected.cue.startMs &&
+            time < selected.item.startMs + selected.cue.endMs
+          }
+          canMerge={!!selected && !!next && selected.item === next.item}
+          onSplit={split}
+          onMerge={merge}
+          commit={(edits) => editTrack(changeLines(track, orderedRows, edits))}
+        />
+      )}
+      {inspector === 'effects' && selected && (
+        <EffectFields
+          key={selected.item.id + '-' + selected.index}
+          locale={locale}
+          cue={{ ...selected.cue, text: selected.cue.overrideText ?? selected.cue.text }}
+          number={selected.position}
+          elapsed={time - selected.item.startMs - selected.cue.startMs}
+          seek={(ms) => seek(selected.item.startMs + selected.cue.startMs + ms)}
+          disabled={!!(track.locked || selected.item.locked)}
+          change={(effects) => {
+            const next = { ...selected.cue, effects }
+            edit(cueCommand(selected.item, selected.index, next))
+          }}
+        />
+      )}
       {showStyle && (
         <StyleFields
           locale={locale}
@@ -408,6 +573,9 @@ export function CueEditor({
               speakerColor={speakerColors.get(row.cue.actor?.trim() ?? '')}
               position={row.position}
               onEditing={setEditing}
+              onCursor={(offset) => {
+                cursor.current = { cue: row.cue, offset }
+              }}
               onSelect={() => setFocusedCue(row.item.id + '-' + row.index)}
               {...props}
             />

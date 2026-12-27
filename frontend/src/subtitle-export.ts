@@ -1,5 +1,6 @@
 import type { TimelineTextItemData, TimelineTextCue } from '@moritzbrantner/timeline-editor/text'
 
+import type { CueEffects, EffectCue } from '../../site/shared/cue-effects'
 import {
   assStyle,
   assDialogueText,
@@ -27,6 +28,7 @@ type ExportCue = {
   endMs: number
   text: string
   actor?: string
+  effects?: CueEffects
   overrides: Overrides
   x?: number
   y?: number
@@ -66,6 +68,7 @@ function subtitleData(document: SubtitleDocument, trackId: string): EditableSubt
       endMs: placementMs + cue.endMs,
       text: cue.overrideText ?? cue.text,
       actor: cue.actor?.trim() || undefined,
+      effects: (cue as EffectCue).effects,
       overrides: cueOverrides(item.data, cue),
       x: cue.positionX,
       y: cue.positionY,
@@ -243,7 +246,7 @@ function serializeAss(cues: ExportCue[], master = defaultStyle) {
         0,
         0,
         '',
-        assDialogueText(cue.text, cue.overrides, cue.x, cue.y),
+        assDialogueText(cue.text, cue.overrides, cue.x, cue.y, cue.effects, cue.endMs - cue.startMs),
       ].join(','),
     )
   }

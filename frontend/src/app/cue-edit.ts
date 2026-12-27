@@ -1,6 +1,7 @@
 import type { TimelineEditorCommand } from '@moritzbrantner/timeline-editor'
 import type { TimelineTextCue } from '@moritzbrantner/timeline-editor/text'
 
+import { splitPoint, type LineEdit } from '../../../site/shared/cue-tools'
 import type { SubtitleAsset, SubtitleDocument, TimelineItemData } from '../subtitle-session'
 
 export type CueItem = SubtitleDocument['tracks'][number]['items'][number]
@@ -69,4 +70,82 @@ export function stepPosition(ms: number, direction: -1 | 1, duration: number, fp
   // Snap to the next grid point without accumulating fractional-frame rounding.
   const frame = direction === 1 ? Math.floor((ms + 0.5) / step) + 1 : Math.ceil((ms - 0.5) / step) - 1
   return Math.min(duration, Math.max(0, Math.round(frame * step)))
+}
+
+export type CueRowRef = { item: CueItem; index: number; cue: TimelineTextCue }
+type Track = SubtitleDocument['tracks'][number]
+
+// Duplicated timeline clips can share the original cue objects. Address edits
+// by clip and cue index so each copy stays independently editable.
+function address(row: CueRowRef) {
+  return row.item.id + ':' + row.index
+}
+function rewriteCues(track: Track, changes: Map<string, TimelineTextCue[]>): Track {
+  const items = track.items.map((item) => {
+    if (
+      item.data?.mediaType !== 'text' ||
+      !item.data.cues?.some((_, i) => changes.has(item.id + ':' + i))
+    )
+      return item
+    const cues = item.data.cues
+      .flatMap((c, i) => changes.get(item.id + ':' + i) ?? [c])
+      .sort((a, b) => a.startMs - b.startMs)
+    return {
+      ...item,
+      durationMs: cues.reduce((end, c) => Math.max(c.endMs, end), 1),
+      data: { ...item.data, cues },
+    }
+  })
+  return { ...track, items }
+}
+
+export function changeLines(track: Track, rows: CueRowRef[], edits: LineEdit[]) {
+  const changes = new Map<string, TimelineTextCue[]>()
+  for (const edit of edits) {
+    const row = rows[edit.index]
+    if (!row || row.item.locked || track.locked) return track
+    changes.set(address(row), [
+      {
+        ...row.cue,
+        startMs: edit.startMs - row.item.startMs,
+        endMs: edit.endMs - row.item.startMs,
+        text: edit.text,
+        overrideText: undefined,
+      },
+    ])
+  }
+  return rewriteCues(track, changes)
+}
+
+export function splitLine(track: Track, row: CueRowRef, playhead: number, caret?: number) {
+  const { item, cue } = row
+  const at = Math.round(playhead - item.startMs)
+  if (track.locked || item.locked || at <= cue.startMs || at >= cue.endMs) return track
+  const text = cue.overrideText ?? cue.text
+  const index = splitPoint(text, caret, (at - cue.startMs) / (cue.endMs - cue.startMs))
+  if (!index) return track
+  const left = { ...cue, endMs: at, text: text.slice(0, index).trimEnd(), overrideText: undefined }
+  const right = {
+    ...cue,
+    id: crypto.randomUUID(),
+    startMs: at,
+    text: text.slice(index).trimStart(),
+    overrideText: undefined,
+  }
+  return rewriteCues(track, new Map([[address(row), [left, right]]]))
+}
+
+export function joinLines(track: Track, first: CueRowRef, second?: CueRowRef) {
+  if (!second || track.locked || first.item.locked || first.item !== second.item) return track
+  const a = first.cue,
+    b = second.cue
+  const text = [a.overrideText ?? a.text, b.overrideText ?? b.text].filter(Boolean).join('\n')
+  const cue = { ...a, endMs: Math.max(a.endMs, b.endMs), text, overrideText: undefined }
+  return rewriteCues(
+    track,
+    new Map([
+      [address(first), [cue]],
+      [address(second), []],
+    ]),
+  )
 }

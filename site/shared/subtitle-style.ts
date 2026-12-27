@@ -1,3 +1,4 @@
+import { partsForText, type CueEffects, type Point } from './cue-effects'
 // ASS alignment follows the numeric keypad. All lengths use a 1080-unit canvas.
 export const alignments = [
   'bottom-left',
@@ -104,7 +105,14 @@ export function assStyle(name: string, style: SubtitleStyle, marginV: number) {
   ].join(',')
 }
 
-export function assDialogueText(text: string, overrides: Overrides = {}, x?: number, y?: number) {
+export function assDialogueText(
+  text: string,
+  overrides: Overrides = {},
+  x?: number,
+  y?: number,
+  effects?: CueEffects,
+  durationMs = 0,
+) {
   const tags: string[] = []
   if (overrides.fontFamily) tags.push('fn' + cleanFont(overrides.fontFamily))
   if (overrides.fontSize) tags.push('fs' + overrides.fontSize)
@@ -115,9 +123,25 @@ export function assDialogueText(text: string, overrides: Overrides = {}, x?: num
   for (const key of ['bold', 'italic', 'underline'] as const) {
     if (overrides[key] !== undefined) tags.push(key[0] + String(Number(overrides[key])))
   }
-  if (x !== undefined && y !== undefined)
-    tags.push(`pos(${Math.round(x * 19.2)},${Math.round(y * 10.8)})`)
+  const { move, fadeInMs = 0, fadeOutMs = 0, karaoke } = effects ?? {}
+  if (move) {
+    const coords = (p: Point) => [Math.round(p.xPercent * 19.2), Math.round(p.yPercent * 10.8)]
+    const interval =
+      move.startMs || move.endMs !== undefined
+        ? [move.startMs, move.endMs ?? Math.round(durationMs)]
+        : []
+    tags.push('move(' + [...coords(move.from), ...coords(move.to), ...interval].join(',') + ')')
+  } else if (x !== undefined && y !== undefined)
+    tags.push('pos(' + Math.round(x * 19.2) + ',' + Math.round(y * 10.8) + ')')
+  if (fadeInMs || fadeOutMs) tags.push('fad(' + fadeInMs + ',' + fadeOutMs + ')')
+  if (karaoke) tags.push('2c&H' + bgr(karaoke.pending) + '&')
   const prefix = tags.length ? '{\\' + tags.join('\\') + '}' : ''
-  // Escape literal user text separately from the control tags that we generate.
-  return prefix + text.replace(/[{}]/g, '\\$&').replace(/\r?\n/g, '\\N')
+  const escape = (s: string) => s.replace(/[{}]/g, '\\$&').replace(/\r?\n/g, '\\N')
+  if (!karaoke) return prefix + escape(text)
+  return (
+    prefix +
+    partsForText(karaoke, text, durationMs)
+      .map((part) => '{\\' + karaoke.mode + part.cs + '}' + escape(part.text))
+      .join('')
+  )
 }
