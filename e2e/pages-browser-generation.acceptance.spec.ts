@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import { expect, test } from '@playwright/test'
 
+import { editFixture, exerciseEffects, exerciseTools, verifyEffects } from './cue-workflow'
 import { exerciseStyles } from './style-controls'
 
 const webmFixturePath = fileURLToPath(new URL('./fixtures/acceptance-video.webm', import.meta.url))
@@ -518,4 +519,41 @@ test('browser history groups offset typing and restores split and merged cues', 
   await expect(second).toHaveValue(/source subtitle/)
   await page.keyboard.press('Control+y')
   await expect(second).toHaveCount(0)
+})
+
+test('browser edit tools change the saved document in a single undo step', async ({ page }) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+  await page.getByLabel('Subtitle files', { exact: true }).setInputFiles(editFixture)
+  await exerciseTools(
+    page,
+    page.getByLabel('Cue 1 source text'),
+    page.getByLabel('Cue 2 source text'),
+    true,
+  )
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download source' }).click()
+  const source = await readFile(await (await download).path(), 'utf8')
+  expect(source).toContain('Goodbye world')
+  expect(source).toContain('Goodbye again')
+})
+
+test('browser cue effects survive ASS export and reimport', async ({ page }) => {
+  await prepareBrowserRuntime(page)
+  await page.goto('/')
+  const upload = page.getByLabel('Subtitle files', { exact: true })
+  await upload.setInputFiles(editFixture)
+  const preview = page.getByTestId('video-subtitle-cue').first()
+  await exerciseEffects(page, preview.getByRole('button'))
+  await expect(preview).toHaveAttribute('data-position-x', '53.13')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download as ASS' }).click()
+  const ass = await readFile(await (await download).path(), 'utf8')
+  verifyEffects(ass)
+  await page.reload()
+  await upload.setInputFiles({ name: 'styled.ass', mimeType: 'text/x-ssa', buffer: Buffer.from(ass) })
+  await page.getByRole('button', { name: 'Cue effects' }).click()
+  await expect(page.getByLabel('Word duration 1 (ms)')).toHaveValue('600')
+  await expect(page.getByLabel('Fade in (ms)')).toHaveValue('400')
+  await expect(page.getByRole('checkbox', { name: 'Movement' })).toBeChecked()
 })

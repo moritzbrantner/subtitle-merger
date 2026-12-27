@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import { expect, test } from '@playwright/test'
 
+import { editFixture, exerciseEffects, exerciseTools, verifyEffects } from './cue-workflow'
 import { routeRangeMedia } from './range-media'
 import { exerciseStyles } from './style-controls'
 import { loadVideoByPath, openVideoPathDialog } from './video-path'
@@ -554,4 +555,55 @@ test('master style and cue overrides survive undo, export and ASS reimport', asy
   await expect(page.getByRole('spinbutton', { name: 'Font size' })).toHaveValue('72')
   await page.getByLabel('Font', { exact: true }).selectOption('Verdana')
   await expect(preview.nth(1)).toHaveCSS('font-family', 'Verdana')
+})
+
+test('edit tools navigate, replace, trim overlaps, shift and split at the text cursor', async ({
+  page,
+}) => {
+  await page.route('**/api/video-loads', (route) => route.fulfill({ json: loadedVideo }))
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.goto('/')
+  await loadVideoByPath(page, fixturePath)
+  await expect(page.getByTestId('reference-video-stage')).toBeVisible()
+  await page
+    .getByLabel('Import subtitles', { exact: true })
+    .and(page.locator('input'))
+    .setInputFiles(editFixture)
+  const text = page.getByRole('textbox', { name: 'Subtitle text', exact: true })
+  await exerciseTools(page, text.first(), text.nth(1), false)
+  const position = page.getByRole('textbox', { name: 'Playback position' })
+  await position.fill('00:00.700')
+  await position.press('Enter')
+  await text.first().focus()
+  await text.first().evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(7, 7))
+  await page.getByRole('button', { name: 'Split at playhead' }).click()
+  await expect(text).toHaveCount(3)
+  await expect(text.first()).toHaveValue('Goodbye')
+  await expect(text.nth(1)).toHaveValue('world')
+  await text.first().focus()
+  await text.first().press('Control+Shift+Enter')
+  await expect(text).toHaveCount(2)
+  await expect(text.first()).toHaveValue('Goodbye\nworld')
+  await page.keyboard.press('Control+z')
+  await expect(text).toHaveCount(3)
+  await page.keyboard.press('Control+z')
+  await expect(text.first()).toHaveValue('Goodbye world')
+})
+
+test('cue effects preview and export timed karaoke, fade and motion in ASS', async ({ page }) => {
+  await page.route('**/api/video-loads', (route) => route.fulfill({ json: loadedVideo }))
+  await routeRangeMedia(page, '**/api/test-video', fixturePath, 'video/webm')
+  await page.goto('/')
+  await loadVideoByPath(page, fixturePath)
+  await expect(page.getByTestId('reference-video-stage')).toBeVisible()
+  await page
+    .getByLabel('Import subtitles', { exact: true })
+    .and(page.locator('input'))
+    .setInputFiles(editFixture)
+  await exerciseEffects(page, page.getByTestId('subtitle-preview-cue').first())
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.getByRole('radio', { name: 'ASS', exact: true }).check()
+  const download = page.waitForEvent('download')
+  await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click()
+  verifyEffects(await readFile(await (await download).path(), 'utf8'))
 })

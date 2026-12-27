@@ -27,9 +27,23 @@ Press **Ctrl/⌘ Z** to undo and **Ctrl/⌘ Shift Z** or **Ctrl Y** to redo. The
 
 Open **Subtitle style** (the T beside search in the local editor). **Master style** sets the font, size, colors, outline, emphasis and alignment for all tracks. Select a line and switch **Apply to** to its cue number to override individual properties. The remaining properties follow the master. **Use master style** clears the cue’s overrides. Both actions support undo.
 
-Choose **ASS** to keep styling. The first imported ASS style named Default, or the first style if Default is absent, provides the initial master for a new document. Export uses a 1920 × 1080 reference canvas, centisecond timestamps and the fonts available on the playback device. The preview approximates the player. The editor supports cue-level styling and static positions. Complex inline runs, karaoke, animation and arbitrary script metadata can change on export. In the browser version, **Download source** keeps the original format with saved text and timing edits. Use **Download as ASS** or a merged ASS export for the style and placement changes.
+Choose **ASS** to keep styling. The first imported ASS style named Default, or the first style if Default is absent, provides the initial master for a new document. Export uses a 1920 × 1080 reference canvas, centisecond timestamps and the fonts available on the playback device. The preview approximates the player. The editor supports cue-level styling, positions, timed word highlighting, linear motion and fades. Complex inline runs, vector drawings, other animation tags and arbitrary script metadata can change on export. In the browser version, **Download source** keeps the original format with saved text and timing edits. Use **Download as ASS** or a merged ASS export for the style and placement changes.
 
 The shared style controls, preview rules and ASS conversions live in site/shared. Extend the style type, defaults and ASS reader and writer together. Check both editors with the shared Playwright style flow.
+
+### Editing a track
+
+Use **Edit cues** (scissors in the local editor). Press **Ctrl/⌘ F** to find text, **Ctrl/⌘ H** to open replacement, or **Alt ↑ / ↓** to jump between cues. The previous and next buttons cycle through matching lines when a query is active. The cue number is editable. Search uses literal text and has a case toggle. Replace one cue or all matching cues in the selected track. You can undo the entire operation at once.
+
+Place the playhead inside a cue and set the text cursor where you want the new line to begin. **Split at playhead** uses the nearest word break when the cursor is at an edge. **Merge next** keeps the first cue’s presentation. In the local text box, **Ctrl/⌘ Enter** splits and **Ctrl/⌘ Shift Enter** merges inside the same timeline clip. For a merged line with two speakers, check the speaker label afterwards.
+
+**Shift track** changes every source time on that track by a signed number of milliseconds. In the browser version the separate preview offset still applies on top. **Fix overlaps** trims each earlier line to the next distinct start. Review that count before applying it to intentional overlaps. Both commands affect the entire selected track, even with a search active. Browser document edits require a subtitle source and saved drafts.
+
+### Cue effects
+
+Open **Cue effects** (ƒx) and scrub the selected cue to check its timing. Fades and motion times use milliseconds from the cue start. Movement uses X and Y percentages of the picture. **Karaoke** highlights a segment at its start with **Step**, or paints the segment progressively with **Sweep**. Set the pending color and edit individual durations in 10 ms increments. **Fit words** redistributes the cue duration across whitespace-separated words. Check the duration total after retiming or splitting. Existing ASS syllables keep their boundaries while the text stays unchanged.
+
+Export **ASS** to retain these effects. The shared effect reader and writer support the ASS tags `fad`, `move`, `k`, `K`, `kf` and `2c`. Plain text formats omit effects. Use the main playback preview to check movement. The browser’s merge layout shows line order.
 
 ### Media and models
 
