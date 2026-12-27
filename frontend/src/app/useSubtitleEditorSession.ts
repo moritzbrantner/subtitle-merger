@@ -50,6 +50,7 @@ type SubtitleEditorSessionAction =
       referenceAudio: ReferenceVideoAudio
     }
   | { type: 'master-style'; style: SubtitleStyle }
+  | { type: 'edit-track'; track: SubtitleDocument['tracks'][number] }
   | { type: 'speaker'; change: SpeakerEdit }
   | { type: 'edit'; command: CueCommand; typingGroup?: string }
   | { type: 'restore'; direction: HistoryDirection }
@@ -163,6 +164,16 @@ export function reduceSubtitleEditorSession(
     }
     case 'master-style':
       return recordEdit(state, { ...state.document, masterStyle: action.style }, 'Master style')
+    case 'edit-track': {
+      const current = state.document.tracks.find((track) => track.id === action.track.id)
+      if (!current || current === action.track || current.locked) return state
+      const tracks = state.document.tracks.map((track) => (track === current ? action.track : track))
+      return recordEdit(
+        state,
+        syncSpeakerLabels(state.document, { ...state.document, tracks }),
+        'Edit cues',
+      )
+    }
     case 'speaker':
       return recordEdit(state, editSpeaker(state.document, action.change), 'Edit speaker')
     case 'edit': {
@@ -337,6 +348,7 @@ export function useSubtitleEditorSession() {
     activeTrack,
     edit,
     setMasterStyle: (style: SubtitleStyle) => dispatch({ type: 'master-style', style }),
+    editTrack: (track: SubtitleDocument['tracks'][number]) => dispatch({ type: 'edit-track', track }),
     changeSpeaker: (change: SpeakerEdit) => dispatch({ type: 'speaker', change }),
     replaceSession,
     appendAssets,

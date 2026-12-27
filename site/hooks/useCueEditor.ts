@@ -1,3 +1,5 @@
+import { splitPoint, type LineEdit } from "../shared/cue-tools";
+import { effectFrame, type Point } from "../shared/cue-effects";
 import {
   useEffect,
   useMemo,
@@ -25,6 +27,7 @@ import type { Cue, Track } from "../lib/types";
 import {
   correctSubtitleDrift,
   editSubtitleCue,
+  editSubtitleCues,
   mergeSubtitleCues,
   splitSubtitleCue,
   type CueEditResult,
@@ -98,6 +101,8 @@ export function useCueEditor({
       cue,
       cueIndex: selectedCue.cueIndex,
       placement:
+        effectFrame(cue.effects, positionMs - track.offsetMs - cue.startMs, cue.endMs - cue.startMs)
+          .point ??
         cue.placement ??
         stackedCuePlacement(
           tracks,
@@ -183,6 +188,7 @@ export function useCueEditor({
       return {
         ...cue,
         ...(original?.placement && { placement: original.placement }),
+        ...(original?.effects && { effects: original.effects }),
         ...(original?.style && { style: original.style }),
       };
     });
@@ -349,6 +355,32 @@ export function useCueEditor({
     }
   }
 
+  async function commitLines(track: Track, edits: LineEdit[]) {
+    if (!track.sourceBytes || !edits.length || cueEditInFlightRef.current) return;
+    cueEditInFlightRef.current = true;
+    setBusy("Updating subtitles…");
+    setError("");
+    try {
+      const changed = await editSubtitleCues(
+        track.sourceBytes,
+        edits
+          .map(({ index, startMs, endMs, text }) => ({
+            cueIndex: index,
+            startMs,
+            endMs,
+            rawText: text,
+          }))
+          .sort((a, b) => a.cueIndex - b.cueIndex),
+      );
+      acceptTrackDocument(track, changed);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Unable to edit subtitles.");
+    } finally {
+      cueEditInFlightRef.current = false;
+      setBusy("");
+    }
+  }
+
   async function splitCueAtPlayhead(track: Track, cueIndex: number, cue: Cue) {
     if (cueEditInFlightRef.current) {
       return;
@@ -376,7 +408,12 @@ export function useCueEditor({
       const edited = await splitSubtitleCue(source, {
         cueIndex,
         splitMs: Math.trunc(playheadMs - track.offsetMs),
-        textOffsetUtf16: textarea.selectionStart,
+        textOffsetUtf16:
+          splitPoint(
+            textarea.value,
+            textarea.selectionStart,
+            (playheadMs - track.offsetMs - cue.startMs) / Math.max(1, cue.endMs - cue.startMs),
+          ) ?? textarea.selectionStart,
       });
       acceptTrackDocument(track, edited, cueIndex);
       remapCueBrowserState(track.id, (draftIndex) => {
@@ -496,10 +533,36 @@ export function useCueEditor({
 
   function setCuePlacement(trackId: string, cueIndex: number, placement: CuePlacement) {
     const next = clampCuePlacement(placement);
-    setTracks((current) => current.map((track) => track.id !== trackId ? track : {
-      ...track,
-      cues: track.cues.map((cue, index) => index === cueIndex ? { ...cue, placement: next } : cue),
-    }));
+    setTracks((current) =>
+      current.map((track) =>
+        track.id !== trackId
+          ? track
+          : {
+              ...track,
+              cues: track.cues.map((cue, index) => {
+                if (index !== cueIndex) return cue;
+                const move = cue.effects?.move;
+                const { point } = effectFrame(
+                  cue.effects,
+                  positionMs - track.offsetMs - cue.startMs,
+                  cue.endMs - cue.startMs,
+                );
+                if (!move || !point) return { ...cue, placement: next };
+                const shift = (p: Point) => ({
+                  xPercent: p.xPercent + next.xPercent - point.xPercent,
+                  yPercent: p.yPercent + next.yPercent - point.yPercent,
+                });
+                return {
+                  ...cue,
+                  effects: {
+                    ...cue.effects,
+                    move: { ...move, from: shift(move.from), to: shift(move.to) },
+                  },
+                };
+              }),
+            },
+      ),
+    );
   }
 
   function beginInlineCueEdit(track: Track, cueIndex: number, cue: Cue) {
@@ -587,6 +650,7 @@ export function useCueEditor({
     // Identity-stable because they are passed to memoized per-cue components.
     selectCue: useStableCallback(selectCue),
     setCueDraftValue: useStableCallback(setCueDraftValue),
+    commitLines,
     saveCueEdit: useStableCallback(saveCueEdit),
     commitTimelineCueTiming: useStableCallback(commitTimelineCueTiming),
     splitCueAtPlayhead: useStableCallback(splitCueAtPlayhead),

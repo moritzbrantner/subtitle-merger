@@ -10,6 +10,9 @@ import {
   type SetStateAction,
 } from "react";
 
+import { EditTools } from "../shared/EditTools";
+import { initialTools } from "../shared/cue-tools";
+import { EffectFields } from "../shared/EffectFields";
 import { StyleFields, styleLabels } from "../shared/StyleFields";
 import {
   defaultStyle,
@@ -97,7 +100,9 @@ export function SubtitleWorkbench() {
   const [inspection, setInspection] = useState<VideoInspection>();
   const [history, setHistory] = useState(() => createHistory());
   const { tracks, masterStyle } = history;
-  const [showStyle, setShowStyle] = useState(false);
+  const [inspector, setInspector] = useState<"style" | "effects" | "tools">();
+  const [tools, setTools] = useState(initialTools);
+  const showStyle = inspector === "style";
   const [individual, setIndividual] = useState(false);
   const setTracks = useCallback((update: SetStateAction<Track[]>) => {
     setHistory(current => recordTracks(current, typeof update === "function" ? update(current.tracks) : update));
@@ -276,6 +281,50 @@ export function SubtitleWorkbench() {
     visibleCues.find((entry) => entry.track.id === selectedTrack?.id)?.cueIndex ??
     0;
   const styledCue = selectedTrack?.cues[cueIndex];
+  const lines = useMemo(
+    () =>
+      selectedTrack?.cues.map((c) => ({
+        startMs: c.startMs,
+        endMs: c.endMs,
+        text: c.rawText ?? c.text,
+      })) ?? [],
+    [selectedTrack],
+  );
+  const goToCue = useStableCallback((index: number) => {
+    const cue = selectedTrack?.cues[index];
+    if (!selectedTrack || !cue) return;
+    editor.selectCue(selectedTrack.id, index);
+    videoRef.current?.pause();
+    seek(cue.startMs + selectedTrack.offsetMs);
+  });
+  const shortcuts = useStableCallback((event: KeyboardEvent) => {
+    if (
+      !selectedTrack?.sourceBytes ||
+      !lines.length ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      pendingDrafts ||
+      busy
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "f" || key === "h")) {
+      event.preventDefault();
+      setInspector("tools");
+      requestAnimationFrame(() => {
+        const field = document.querySelector<HTMLInputElement>("[data-find-cues]");
+        field?.focus();
+        field?.select();
+      });
+    } else if (event.altKey && (key === "arrowup" || key === "arrowdown")) {
+      event.preventDefault();
+      goToCue((cueIndex + (key === "arrowup" ? -1 : 1) + lines.length) % lines.length);
+    }
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", shortcuts);
+    return () => window.removeEventListener("keydown", shortcuts);
+  }, [shortcuts]);
   const single = individual && !!styledCue;
   function applyStyle(patch?: Overrides) {
     if (!single) {
@@ -419,8 +468,8 @@ export function SubtitleWorkbench() {
           const presentation = readAssPresentation(new TextDecoder().decode(sourceBytes));
           importedStyle ??= presentation.master;
           cues = cues.map((cue, i) => {
-            const { style, placement } = presentation.cue(i, importedStyle);
-            return { ...cue, style, ...(placement && { placement }) };
+            const { style, placement, effects } = presentation.cue(i, importedStyle);
+            return { ...cue, style, ...(effects && { effects }), ...(placement && { placement }) };
           });
         }
         imported.push({
@@ -696,17 +745,83 @@ export function SubtitleWorkbench() {
               {direction === "undo" ? "Undo edit" : "Redo edit"}
             </button>
           ))}
+          {selectedTrack?.sourceBytes && (
+            <button
+              type="button"
+              className="secondary-button"
+              aria-pressed={inspector === "tools"}
+              onClick={() => setInspector(inspector === "tools" ? undefined : "tools")}
+            >
+              Edit cues
+            </button>
+          )}
           {tracks.length > 0 && (
             <button
               type="button"
               className="secondary-button"
               aria-pressed={showStyle}
-              onClick={() => setShowStyle(!showStyle)}
+              onClick={() => setInspector(showStyle ? undefined : "style")}
             >
               {styleLabels("en").style}
             </button>
           )}
+          {styledCue && (
+            <button
+              type="button"
+              className="secondary-button"
+              aria-pressed={inspector === "effects"}
+              onClick={() => setInspector(inspector === "effects" ? undefined : "effects")}
+            >
+              Cue effects
+            </button>
+          )}
         </div>
+      )}
+      {inspector === "tools" && selectedTrack?.sourceBytes && styledCue && (
+        <EditTools
+          locale="en"
+          lines={lines}
+          index={cueIndex}
+          options={tools}
+          setOptions={setTools}
+          disabled={Boolean(busy) || pendingDrafts}
+          limit={Number.MAX_SAFE_INTEGER}
+          go={goToCue}
+          canSplit={
+            positionMs > styledCue.startMs + selectedTrack.offsetMs &&
+            positionMs < styledCue.endMs + selectedTrack.offsetMs
+          }
+          canMerge={cueIndex + 1 < selectedTrack.cues.length}
+          onSplit={() => void editor.splitCueAtPlayhead(selectedTrack, cueIndex, styledCue)}
+          onMerge={() => void editor.mergeCueWithNext(selectedTrack, cueIndex, styledCue)}
+          commit={(edits) => void editor.commitLines(selectedTrack, edits)}
+        />
+      )}
+      {inspector === "effects" && styledCue && selectedTrack && (
+        <EffectFields
+          key={selectedTrack.id + cueIndex}
+          locale="en"
+          number={cueIndex + 1}
+          cue={styledCue}
+          elapsed={positionMs - selectedTrack.offsetMs - styledCue.startMs}
+          seek={(ms) => {
+            videoRef.current?.pause();
+            seek(styledCue.startMs + selectedTrack.offsetMs + ms);
+          }}
+          disabled={Boolean(busy) || pendingDrafts}
+          change={(effects) =>
+            setTracks((current) =>
+              current.map((track) =>
+                track.id !== selectedTrack.id
+                  ? track
+                  : {
+                      ...track,
+                      cues: track.cues.map((cue, i) => (i === cueIndex ? { ...cue, effects } : cue)),
+                    },
+              ),
+            )
+          }
+        />
       )}
       {showStyle && selectedTrack && (
         <StyleFields

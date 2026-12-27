@@ -181,10 +181,10 @@ export function buildSubtitleSession(
       masterStyle ??= presentation.master
       data = {
         ...data,
-        cues: data.cues?.map((cue, index) => ({
-          ...clearCueStyle(cue),
-          ...presentation.cue(index, masterStyle).style,
-        })),
+        cues: data.cues?.map((cue, index) => {
+          const { style, effects } = presentation.cue(index, masterStyle)
+          return { ...clearCueStyle(cue), ...style, ...(effects && { effects }) }
+        }),
       }
     }
     const trackId = `subtitle-${asset.id}`

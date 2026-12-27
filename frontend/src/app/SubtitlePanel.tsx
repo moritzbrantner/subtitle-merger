@@ -105,6 +105,7 @@ export function SubtitlePanel({
           duration={document.durationMs ?? duration}
           time={time}
           edit={editor.edit}
+          editTrack={editor.editTrack}
           changeSpeaker={editor.changeSpeaker}
           seek={editor.setCurrentTimeMs}
         >
