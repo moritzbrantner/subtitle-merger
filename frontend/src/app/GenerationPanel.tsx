@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { GenerationSettings, GenerationPreflight } from '../generation/client'
 import { formatLanguageName, type AppMessages, type Locale } from '../localization'
 import { platform } from '../platform'
+import { SpeakerAccess } from './SpeakerAccess'
 
 const languageOptions = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'] as const
 
@@ -30,13 +31,31 @@ export function GenerationPanel({
 }: GenerationPanelProps) {
   const { model, alignment, diarize, speakerCount, sourceLanguage, targetLanguages } = settings
   const change = (patch: Partial<GenerationSettings>) => onChange({ ...settings, ...patch })
-  const available = languageOptions.filter(
+  const candidates = languageOptions.filter(
     (code) => code !== sourceLanguage && !targetLanguages.includes(code),
+  )
+  const available = candidates.filter((code) =>
+    platform.generation.canTranslate(sourceLanguage, code),
   )
   const [readiness, setReadiness] = useState<GenerationPreflight>()
   const [readinessError, setReadinessError] = useState<string>()
   const unavailable = readiness?.unavailableReason
-  const translates = readiness?.translationAvailable !== false
+  const { speakerAccess } = platform.generation
+  const [unlocked, setUnlocked] = useState(!speakerAccess)
+  useEffect(() => {
+    let active = true
+    speakerAccess?.isUnlocked().then(
+      (value) => {
+        if (active) setUnlocked(value)
+      },
+      () => {
+        // Without readable storage the model stays locked and can be unlocked again.
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [speakerAccess])
   useEffect(() => {
     const controller = new AbortController()
     void platform.generation.preflight(controller.signal).then(
@@ -84,7 +103,11 @@ export function GenerationPanel({
               const language = event.currentTarget.value
               change({
                 sourceLanguage: language,
-                targetLanguages: language ? targetLanguages.filter((code) => code !== language) : [],
+                targetLanguages: language
+                  ? targetLanguages.filter(
+                      (code) => code !== language && platform.generation.canTranslate(language, code),
+                    )
+                  : [],
               })
             }}
           >
@@ -123,21 +146,34 @@ export function GenerationPanel({
           </label>
         )}
       </div>
+      {diarize && speakerAccess && (
+        <SpeakerAccess
+          messages={messages}
+          access={speakerAccess}
+          disabled={isGenerating}
+          unlocked={unlocked}
+          onUnlockedChange={setUnlocked}
+        />
+      )}
       {diarize && (
         <div className="speaker-count">
-          <label>
-            {messages.speakerCount}
-            <select
-              value={speakerCount ?? ''}
-              disabled={isGenerating}
-              onChange={(event) => change({ speakerCount: Number(event.target.value) || undefined })}
-            >
-              <option value="">Auto</option>
-              {Array.from({ length: 32 }, (_, i) => (
-                <option key={i + 1}>{i + 1}</option>
-              ))}
-            </select>
-          </label>
+          {!speakerAccess && (
+            <label>
+              {messages.speakerCount}
+              <select
+                value={speakerCount ?? ''}
+                disabled={isGenerating}
+                onChange={(event) =>
+                  change({ speakerCount: Number(event.target.value) || undefined })
+                }
+              >
+                <option value="">Auto</option>
+                {Array.from({ length: 32 }, (_, i) => (
+                  <option key={i + 1}>{i + 1}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <small>{messages.diarizationHint}</small>
         </div>
       )}
@@ -146,7 +182,7 @@ export function GenerationPanel({
           {messages.translateTo}
           <select
             value=""
-            disabled={isGenerating || !translates || !sourceLanguage || !available.length}
+            disabled={isGenerating || !sourceLanguage || !available.length}
             onChange={(event) => change({ targetLanguages: [...targetLanguages, event.target.value] })}
           >
             <option value="" disabled>
@@ -174,9 +210,15 @@ export function GenerationPanel({
           </button>
         ))}
       </div>
-      {!translates && <small>{messages.translationUnavailable}</small>}
+      {sourceLanguage && available.length < candidates.length && (
+        <small>{messages.translationUnavailable}</small>
+      )}
       {!sourceLanguage && <small>{messages.translateHint}</small>}
-      <button className="primary generate-button" disabled={isGenerating || !!unavailable} onClick={onGenerate}>
+      <button
+        className="primary generate-button"
+        disabled={isGenerating || !!unavailable || (diarize && !unlocked)}
+        onClick={onGenerate}
+      >
         {isGenerating ? <LoaderCircle className="spin" /> : <Sparkles />}
         {isGenerating ? messages.generationRunning : messages.generateSubtitles}
       </button>

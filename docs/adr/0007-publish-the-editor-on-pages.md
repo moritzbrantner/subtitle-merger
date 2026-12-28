@@ -22,9 +22,20 @@ The browser host follows ADR 0004 for transcription, with these changes:
 - The user must choose the spoken language. The pinned runtime passes it to Whisper, which otherwise assumes English.
 - One worker decodes audio for both transcription and the waveform. MP4/MOV with AAC and WebM/MKV with Opus are read in bounded ranges.
 - Other formats, such as WAV, MP3 and FLAC, are decoded by the page with Web Audio. That holds the whole recording in memory, so it is limited to files of 512 MB.
-- Translation uses the browser's built-in, on-device Translator API. The repository still contains no translation model. Browsers without the API keep every other feature.
+- Translation uses the Helsinki-NLP OPUS-MT models through the pinned `browser-translation` package from `platform-packages`. It covers English, German, French, Spanish and Dutch. Pairs without English pass through it. Other languages use Chrome's built-in translator when it is present.
+- Speaker detection uses pyannote community-1 through the pinned `audio-analysis` speaker package.
 
-Word alignment, speaker detection and opening by path remain local-only.
+Word alignment and opening by path remain local-only.
+
+### Speaker model access
+
+The pyannote model is gated. The user accepts its terms and enters a Hugging Face token. The token is sent only to Hugging Face, for the two gated files, and is never stored. The verified model is kept in the browser's cache storage, so the token is needed once per browser. The user can remove the model.
+
+### Speaker model speed
+
+The exported embedding model selects audio frames with about 1,000 separate Slice operations and joins them with one Concat. WebGPU cannot compile that Concat and then returns wrong embeddings without failing. `site/public/pyannote-inference.js` replaces those operations with one equivalent Gather before loading the model. It rejects any graph with a different structure.
+
+On an RTX 3060 Ti, a 30-second conversation took 7 seconds instead of 84 on the CPU. The speaker turns were identical and the lowest cosine similarity between CPU and GPU embeddings was above 0.99999. This rewrite belongs in `audio-analysis` and should move there when its adapter offers WebGPU.
 
 ## Consequences
 

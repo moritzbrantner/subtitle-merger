@@ -40,6 +40,15 @@ export type AppMessages = {
   mediaFirst: string
   mergeTool: string
   translationUnavailable: string
+  speakerTokenHelp: string
+  speakerTerms: string
+  createToken: string
+  hfToken: string
+  unlockSpeakers: string
+  unlocking: string
+  tokenPrivacy: string
+  speakersReady: string
+  removeSpeakerModel: string
   oneFile: string
   replace: string
   addCue: string
@@ -151,7 +160,18 @@ const messages: Record<Locale, AppMessages> = {
     local: 'Media stays on this device',
     mediaFirst: 'Open the audio or video first, then add its subtitle files.',
     mergeTool: 'Only have subtitle files? Merge them into one',
-    translationUnavailable: 'Translation here needs a current desktop version of Chrome.',
+    translationUnavailable: 'More languages are available in desktop Chrome.',
+    speakerTokenHelp:
+      'Speakers are identified with pyannote. Accept its terms, then paste a Hugging Face token with read access.',
+    speakerTerms: 'Accept terms',
+    createToken: 'Create token',
+    hfToken: 'Hugging Face token',
+    unlockSpeakers: 'Unlock pyannote',
+    unlocking: 'Downloading the speaker model…',
+    tokenPrivacy:
+      'The token is sent only to Hugging Face and is not saved. The model is kept in this browser.',
+    speakersReady: 'pyannote is ready in this browser.',
+    removeSpeakerModel: 'Remove model',
     oneFile: 'Choose one audio or video file.',
     replace: 'Replace this media and discard the current tracks?',
     addCue: 'Add cue',
@@ -279,7 +299,18 @@ const messages: Record<Locale, AppMessages> = {
     local: 'Medien bleiben auf diesem Gerät',
     mediaFirst: 'Öffne zuerst die Audio- oder Videodatei und füge dann die Untertitel hinzu.',
     mergeTool: 'Nur Untertiteldateien? Zu einer Datei zusammenführen',
-    translationUnavailable: 'Übersetzen braucht hier eine aktuelle Desktop-Version von Chrome.',
+    translationUnavailable: 'Weitere Sprachen gibt es in Chrome für Desktop.',
+    speakerTokenHelp:
+      'Sprecher werden mit pyannote erkannt. Stimme den Bedingungen zu und füge dann ein Hugging-Face-Token mit Leserechten ein.',
+    speakerTerms: 'Bedingungen zustimmen',
+    createToken: 'Token erstellen',
+    hfToken: 'Hugging-Face-Token',
+    unlockSpeakers: 'pyannote freischalten',
+    unlocking: 'Sprechermodell wird heruntergeladen…',
+    tokenPrivacy:
+      'Das Token geht nur an Hugging Face und wird nicht gespeichert. Das Modell bleibt in diesem Browser.',
+    speakersReady: 'pyannote ist in diesem Browser bereit.',
+    removeSpeakerModel: 'Modell entfernen',
     oneFile: 'Wähle eine Audio- oder Videodatei.',
     replace: 'Medium ersetzen und aktuelle Spuren verwerfen?',
     addCue: 'Untertitel hinzufügen',
@@ -408,7 +439,18 @@ const messages: Record<Locale, AppMessages> = {
     local: 'Los archivos permanecen en este dispositivo',
     mediaFirst: 'Abre primero el audio o vídeo y añade después los subtítulos.',
     mergeTool: '¿Solo tienes subtítulos? Combínalos en un archivo',
-    translationUnavailable: 'Aquí, la traducción necesita una versión actual de Chrome para ordenador.',
+    translationUnavailable: 'Hay más idiomas disponibles en Chrome para ordenador.',
+    speakerTokenHelp:
+      'Los hablantes se identifican con pyannote. Acepta sus condiciones y pega un token de Hugging Face con permiso de lectura.',
+    speakerTerms: 'Aceptar condiciones',
+    createToken: 'Crear token',
+    hfToken: 'Token de Hugging Face',
+    unlockSpeakers: 'Desbloquear pyannote',
+    unlocking: 'Descargando el modelo de hablantes…',
+    tokenPrivacy:
+      'El token solo se envía a Hugging Face y no se guarda. El modelo se queda en este navegador.',
+    speakersReady: 'pyannote está listo en este navegador.',
+    removeSpeakerModel: 'Eliminar modelo',
     oneFile: 'Elige un archivo de audio o vídeo.',
     replace: '¿Reemplazar el archivo y descartar las pistas actuales?',
     addCue: 'Añadir subtítulo',

@@ -14,11 +14,13 @@ import type {
   GeneratedCue,
   GeneratedTrack,
   SubtitleJob,
+  SubtitleJobPhase,
   SubtitleJobProgress,
   SubtitleJobUpdate,
 } from '../generation/types'
 import { mediaFile } from './media'
-import { canTranslate, createTranslator, type Translator } from './translator'
+import { identifySpeakers, isUnlocked } from './speakers'
+import { prepareTranslation } from './translation'
 
 type BrowserJob = {
   abort: AbortController
@@ -37,25 +39,32 @@ export async function preflight(): Promise<GenerationPreflight> {
   return {
     ready: support.available,
     unavailableReason: support.available ? undefined : support.reason,
-    translationAvailable: canTranslate(),
     cacheDir: 'browser storage',
     modelDownloadsAutomatic: true,
-    diarizationAvailable: false,
+    diarizationAvailable: true,
   }
 }
 
-/** Turns the runtime's per-file and per-window reports into one phase with a percentage. */
+const workPhases: Record<string, SubtitleJobPhase> = {
+  transcribe: 'transcribing',
+  diarize: 'diarizing',
+  translate: 'translating',
+}
+
+/** Turns one worker's per-file and per-step reports into a phase with a percentage. */
 export function createProgressReader() {
   const downloads = new Map<string, { loaded: number; total: number }>()
-  let transcribing = false
-  return ({ stage, detail }: BrowserTranscriptionProgress): SubtitleJobProgress | undefined => {
+  let working = false
+  return ({ stage = '', detail }: BrowserTranscriptionProgress): SubtitleJobProgress | undefined => {
     const info = (detail ?? {}) as Record<string, unknown>
-    if (stage === 'transcribe') {
-      transcribing = true
-      return { state: 'running', phase: 'transcribing' }
+    const phase = workPhases[stage]
+    if (phase) {
+      working = true
+      const percent = typeof info.percent === 'number' ? info.percent : undefined
+      return { state: 'running', phase, percent }
     }
-    // The runtime reports decoding and a cached model again for every window.
-    if (transcribing) return undefined
+    // Runtimes report decoding and an already loaded model again for every window or batch.
+    if (working) return undefined
     if (stage !== 'model') return { state: 'running', phase: 'decoding' }
     if (typeof info.file === 'string' && Number(info.total) > 0) {
       downloads.set(info.file, { loaded: Number(info.loaded) || 0, total: Number(info.total) })
@@ -73,35 +82,23 @@ export function createProgressReader() {
   }
 }
 
-export async function translateCues(
-  cues: readonly GeneratedCue[],
-  translator: Translator,
-  signal: AbortSignal,
-): Promise<GeneratedCue[]> {
-  const translated: GeneratedCue[] = []
-  for (const cue of cues) {
-    signal.throwIfAborted()
-    translated.push({ ...cue, text: await translator.translate(cue.text, { signal }) })
-  }
-  return translated
-}
-
 export const startSubtitleGeneration: typeof StartJob = async (options) => {
-  const { sourceLanguage: language = '', targetLanguages = [], model = 'base' } = options
+  const { sourceLanguage: language = '', targetLanguages = [], model = 'base', diarize } = options
   const file = mediaFile(options.video.id)
   if (!language) {
     throw new Error('Choose the spoken language first.')
   }
   const abort = new AbortController()
   const { signal } = abort
-  // Created before the first await, while the click still allows a language download.
-  const translators = targetLanguages.map((target) => ({
+  // Prepared before the first await, while the click still allows a language download.
+  const translations = targetLanguages.map((target) => ({
     target,
-    ready: createTranslator(language, target, signal).then(
-      (translator) => ({ translator }),
-      (error: unknown) => ({ error: errorMessage(error) }),
-    ),
+    ...prepareTranslation(language, target, signal),
   }))
+  if (diarize && !(await isUnlocked())) {
+    abort.abort()
+    throw new Error('Unlock pyannote with your Hugging Face token first, or turn off Identify speakers.')
+  }
 
   const jobId = crypto.randomUUID()
   const snapshot = (patch: Partial<SubtitleJob>): SubtitleJob => ({
@@ -122,44 +119,66 @@ export const startSubtitleGeneration: typeof StartJob = async (options) => {
     job.latest = update
     job.listener?.(update)
   }
+  const reportStage = () => {
+    const read = createProgressReader()
+    return (progress: BrowserTranscriptionProgress) => {
+      const next = read(progress)
+      if (next) publish({ kind: 'progress', progress: next })
+    }
+  }
 
   const run = async () => {
-    const readProgress = createProgressReader()
     const result = await transcribeReferenceVideo(
       file,
       `onnx-community/whisper-${model}`,
-      (progress) => {
-        const next = readProgress(progress)
-        if (next) publish({ kind: 'progress', progress: next })
-      },
+      reportStage(),
       signal,
       language,
     )
-    const cues = generatedSubtitleTrack(result, file).cues.map(({ startMs, endMs, text }) => ({
-      startMs,
-      endMs,
-      text,
-    }))
-    const tracks: GeneratedTrack[] = []
-    const failures: string[] = []
-    for (const [index, { target, ready }] of translators.entries()) {
-      const percent = (index / translators.length) * 100
-      publish({ kind: 'progress', progress: { state: 'running', phase: 'translating', percent } })
-      const outcome = await ready
+    let cues: GeneratedCue[] = generatedSubtitleTrack(result, file).cues.map(
+      ({ startMs, endMs, text }) => ({ startMs, endMs, text }),
+    )
+    // Later steps add to the transcript. Their failure must not discard it.
+    const notices: string[] = []
+    if (diarize) {
+      publish({ kind: 'progress', progress: { state: 'running', phase: 'diarizing' } })
       try {
-        if ('error' in outcome) throw new Error(outcome.error)
-        const translated = await translateCues(cues, outcome.translator, signal)
-        tracks.push({ language: target, pivoted: false, cues: translated })
+        cues = await identifySpeakers(file, cues, reportStage(), signal)
+        const silent = cues.filter((cue) => !cue.actor).length
+        if (silent) {
+          notices.push(
+            `No voice was found behind ${silent} of ${cues.length} lines. Check the lines without a speaker: Whisper can invent text during silence.`,
+          )
+        }
       } catch (error) {
         signal.throwIfAborted()
-        failures.push(`${target.toUpperCase()}: ${errorMessage(error)}`)
+        notices.push(`Speakers could not be identified. ${errorMessage(error)}`)
+      }
+    }
+    const tracks: GeneratedTrack[] = []
+    for (const { target, pivoted, translate } of translations) {
+      publish({ kind: 'progress', progress: { state: 'running', phase: 'translating' } })
+      try {
+        const texts = await translate(
+          cues.map((cue) => cue.text),
+          reportStage(),
+          signal,
+        )
+        tracks.push({
+          language: target,
+          pivoted,
+          cues: cues.map((cue, index) => ({ ...cue, text: texts[index] })),
+        })
+      } catch (error) {
+        signal.throwIfAborted()
+        notices.push(`${target.toUpperCase()} translation failed. ${errorMessage(error)}`)
       }
     }
     return snapshot({
       state: 'completed',
       phase: 'completed',
       progress: 1,
-      message: failures.length ? `Some translations failed. ${failures.join(' ')}` : '',
+      message: notices.join(' '),
       sourceTrack: { language, pivoted: false, cues },
       translationTrack: tracks[0] ?? null,
       additionalTranslationTracks: tracks.slice(1),
@@ -175,14 +194,7 @@ export const startSubtitleGeneration: typeof StartJob = async (options) => {
       }),
     )
     .then((finished) => publish({ kind: 'snapshot', job: finished }))
-    .finally(() => {
-      for (const { ready } of translators) {
-        void ready.then((outcome) => {
-          if ('translator' in outcome) outcome.translator.destroy()
-        })
-      }
-      jobs.delete(jobId)
-    })
+    .finally(() => jobs.delete(jobId))
   return started
 }
 

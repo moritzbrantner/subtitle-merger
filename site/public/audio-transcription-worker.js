@@ -164,6 +164,41 @@ function createWaveformSession({ durationMs, sampleCount }) {
   };
 }
 
+// Collects the 16 kHz mono recording that speaker identification needs in one piece.
+function createSampleSession() {
+  const chunks = [];
+  let resampler;
+  return {
+    bufferedSeconds: 0,
+    async push(audioData) {
+      try {
+        resampler ??= transcription.createBrowserPcmResampler(audioData.sampleRate);
+        const planes = Array.from({ length: audioData.numberOfChannels }, (_, planeIndex) => {
+          const plane = new Float32Array(audioData.numberOfFrames);
+          audioData.copyTo(plane, { planeIndex, format: "f32-planar" });
+          return plane;
+        });
+        const samples = resampler.push(planes);
+        if (samples.length) {
+          chunks.push(samples);
+        }
+      } finally {
+        audioData.close();
+      }
+    },
+    async flush() {
+      resampler?.close();
+      const result = new Float32Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
+      let offset = 0;
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return result;
+    },
+  };
+}
+
 // Formats the range demuxer does not cover arrive as mono PCM the page already decoded.
 async function consumePcm({ samples, sampleRate }, session) {
   const chunk = Math.round(sampleRate * PCM_CHUNK_SECONDS);
@@ -383,6 +418,9 @@ function operation(message) {
   }
   if (message.type === "waveform" && message.durationMs > 0 && message.sampleCount > 0) {
     return decodeFile(message.file, message.wasmUrl, createWaveformSession(message));
+  }
+  if (message.type === "samples") {
+    return decodeFile(message.file, message.wasmUrl, createSampleSession());
   }
   return undefined;
 }

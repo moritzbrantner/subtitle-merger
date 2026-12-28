@@ -41,7 +41,6 @@ export type WhisperModel = (typeof whisperModels)[number]
 export type GenerationPreflight = {
   ready: boolean
   unavailableReason?: string
-  translationAvailable?: boolean
   cacheDir: string
   modelDownloadsAutomatic: boolean
   diarizationAvailable: boolean
