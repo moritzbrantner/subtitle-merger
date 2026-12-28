@@ -232,6 +232,11 @@ test('opens subtitles stored inside a video and imports separate files', async (
 
 test('keeps the merge tool available beside the editor', async ({ page }) => {
   await openEditor(page)
+  // On a slow connection the prerendered page is visible before its scripts can handle a click.
+  await page.route('**/merge/_next/static/chunks/*.js', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    await route.continue()
+  })
   await page.getByRole('link', { name: /Merge them into one/ }).click()
   await expect(page.getByRole('heading', { name: 'Merge two subtitle files into one' })).toBeVisible()
   await page.getByRole('button', { name: 'Try two example files' }).click()

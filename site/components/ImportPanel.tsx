@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react";
+import { useSyncExternalStore, type ChangeEvent } from "react";
 
 import { TrackList } from "./TrackList";
 import type {
@@ -15,6 +15,13 @@ import {
 
 const videoAccept = ".mp4,.m4v,.mov,.mkv,.webm,video/*";
 const subtitleAccept = ".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip,text/plain";
+
+const subscribeToNothing = () => () => undefined;
+
+/** False in the prerendered page, where a click or chosen file would be lost. */
+function useInteractive() {
+  return useSyncExternalStore(subscribeToNothing, () => true, () => false);
+}
 
 type Props = {
   tracks: Track[];
@@ -59,6 +66,7 @@ export function ImportPanel({
   onMoveTrack,
   onRemoveTrack,
 }: Props) {
+  const interactive = useInteractive();
   const downloadSize = selectedBrowserTranscriptionModel
     ? modelDownloadSize(selectedBrowserTranscriptionModel.id)
     : undefined;
@@ -84,14 +92,19 @@ export function ImportPanel({
           aria-label="Subtitle files"
           accept={subtitleAccept}
           multiple
-          disabled={generatingSubtitles}
+          disabled={!interactive || generatingSubtitles}
           onChange={onSubtitleChange}
         />
       </label>
       {tracks.length === 0 ? (
         <p className="example-line">
           No files at hand?{" "}
-          <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={onAddExamples}>
+          <button
+            type="button"
+            className="plain-button"
+            disabled={!interactive || Boolean(busy)}
+            onClick={onAddExamples}
+          >
             Try two example files
           </button>
         </p>
@@ -144,7 +157,7 @@ export function ImportPanel({
             type="file"
             aria-label="Reference video"
             accept={videoAccept}
-            disabled={generatingSubtitles}
+            disabled={!interactive || generatingSubtitles}
             onChange={onVideoChange}
           />
         </label>
