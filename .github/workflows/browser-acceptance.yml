@@ -73,6 +73,10 @@ jobs:
         env:
           CAPTURE_UI_SCREENSHOT: "1"
         run: bunx playwright test e2e/pages-browser-generation.acceptance.spec.ts --config playwright.pages.config.ts --retries=0
+      - name: Run published editor acceptance
+        run: bun run build:pages && bun run test:pages
+        env:
+          PAGES_BASE: /subtitle-merger/
       - name: Report active source revisions
         if: always()
         run: bun run source:status

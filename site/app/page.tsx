@@ -11,6 +11,9 @@ export default function Home() {
             Show two subtitles at once, such as English and German. Add the files, check that they line up, choose which goes on top, and download one file.
           </p>
         </div>
+        <a className="repo-link" href="../">
+          Open the subtitle editor
+        </a>
         <a className="repo-link" href="https://github.com/moritzbrantner/subtitle-merger">
           Source on GitHub
         </a>

@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     siteName: "Subtitle Merger",
     title,
     description,
-    url: "https://moritzbrantner.github.io/subtitle-merger/",
+    url: "https://moritzbrantner.github.io/subtitle-merger/merge/",
   },
   twitter: { card: "summary_large_image" },
 };

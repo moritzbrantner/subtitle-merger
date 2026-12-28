@@ -172,7 +172,10 @@ function App() {
     if (!files.length) {
       return
     }
-    if (video && files.every((file) => /\.(srt|vtt|webvtt|ass|ssa)$/i.test(file.name))) {
+    const onlyCaptions = files.every((file) => /\.(srt|vtt|webvtt|ass|ssa)$/i.test(file.name))
+    if (onlyCaptions && !video) {
+      setPreviewError(messages.mediaFirst)
+    } else if (onlyCaptions && video) {
       try {
         const captions = await Promise.all(
           files.map(async (file) => importCaptions(file, await file.text(), video.durationMs)),

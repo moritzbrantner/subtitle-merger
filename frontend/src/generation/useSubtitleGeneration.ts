@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getPreferredLocale, type AppMessages } from '../localization'
 import type { SubtitleAsset } from '../subtitle-session'
 import type { LoadedVideo } from '../video-load'
+import { platform } from '../platform'
 import {
-  cancelSubtitleJob,
   isTerminalJob,
-  startSubtitleGeneration,
-  subscribeSubtitleJob,
+  type cancelSubtitleJob,
+  type startSubtitleGeneration,
+  type subscribeSubtitleJob,
   type GenerationSettings,
   type StartSubtitleGenerationOptions,
   type SubtitleJobSubscription,
@@ -25,11 +26,7 @@ type SubtitleGenerationCallbacks = {
   onCompleted: (job: SubtitleJob) => void
 }
 
-const defaultDependencies: SubtitleGenerationDependencies = {
-  startSubtitleGeneration,
-  subscribeSubtitleJob,
-  cancelSubtitleJob,
-}
+const defaultDependencies: SubtitleGenerationDependencies = platform.generation
 
 export function createSubtitleGenerationController(
   dependencies: SubtitleGenerationDependencies = defaultDependencies,
@@ -96,7 +93,10 @@ export function createSubtitleGenerationController(
     const applyUpdate = (update: SubtitleJobUpdate) => {
       if (!isCurrentAttempt() || finished) { return }
       if (update.kind === 'progress') {
-        callbacks.onMessage(`${messages.jobPhases[update.progress.phase]}…`)
+        const { phase, percent } = update.progress
+        callbacks.onMessage(
+          `${messages.jobPhases[phase]}…${percent === undefined ? '' : ` ${Math.floor(percent)}%`}`,
+        )
       } else {
         applyJob(update.job)
       }
@@ -201,8 +201,8 @@ export function useSubtitleGeneration({
   const [settings, setSettings] = useState<GenerationSettings>(() => ({
     sourceLanguage: getPreferredLocale(),
     targetLanguages: [],
-    model: 'small',
-    alignment: true,
+    model: platform.generation.defaultModel,
+    alignment: platform.generation.alignment,
     diarize: false,
   }))
   const [status, setStatus] = useState<GenerationStatus>({ videoId: video?.id, isGenerating: false })

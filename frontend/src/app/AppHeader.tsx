@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { appearances, type Appearance } from '../appearance'
 import { formatLanguageName, supportedLocales, type AppMessages, type Locale } from '../localization'
+import { platform } from '../platform'
 
 type AppHeaderProps = {
   messages: AppMessages
@@ -53,7 +54,7 @@ export function AppHeader({
   return (
     <header className="editor-topbar">
       <h1>
-        <img src="/favicon.svg" alt="" width="32" height="32" />
+        <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width="32" height="32" />
         {messages.title}
       </h1>
       <nav
@@ -88,9 +89,11 @@ export function AppHeader({
               {messages.browse}
               <kbd>Ctrl O</kbd>
             </button>
-            <button role="menuitem" onClick={onOpenVideo}>
-              {messages.openVideo}
-            </button>
+            {platform.opensPaths && (
+              <button role="menuitem" onClick={onOpenVideo}>
+                {messages.openVideo}
+              </button>
+            )}
             <button role="menuitem" disabled={!canExport} onClick={onOpenExport}>
               {messages.exportSubtitles}
             </button>

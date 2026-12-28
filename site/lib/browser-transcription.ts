@@ -183,14 +183,14 @@ export async function inspectBrowserTranscriptionSupport(): Promise<BrowserTrans
     ) {
       return {
         available: false,
-        reason: "This browser cannot decode a video's sound (WebCodecs is missing). A current Chrome or Edge can. Merging subtitle files works without it.",
+        reason: "This browser cannot decode a video's sound (WebCodecs is missing). A current Chrome or Edge can. Everything else on this page works without it.",
       };
     }
     const available = await runtime.supportsBrowserTranscription();
     if (!available) {
       return {
         available: false,
-        reason: "It needs WebGPU, which this browser or graphics card does not offer. A current Chrome or Edge on a computer usually does. Merging subtitle files works without it.",
+        reason: "It needs WebGPU, which this browser or graphics card does not offer. A current Chrome or Edge on a computer usually does. Everything else on this page works without it.",
       };
     }
     return {
@@ -207,35 +207,24 @@ export async function inspectBrowserTranscriptionSupport(): Promise<BrowserTrans
   }
 }
 
-type BrowserTranscriptionWorkerMessage =
-  | { type: "result"; result: BrowserTranscriptionResult }
+type AudioWorkerMessage<Result> =
+  | { type: "result"; result: Result }
   | { type: "progress"; progress: BrowserTranscriptionProgress }
-  | { type: "error"; message: string; name?: string };
+  | { type: "error"; message: string; name?: string; undecodable?: boolean };
 
-export async function transcribeReferenceVideo(
-  file: File,
-  modelId: string,
-  onProgress?: (progress: BrowserTranscriptionProgress) => void,
-  signal?: AbortSignal,
-) {
-  if (!modelId) {
-    throw new Error("Select a browser transcription model before generating subtitles.");
-  }
+class UndecodableAudioError extends Error {}
 
-  const runtime = await loadRuntime();
-  if (!(await runtime.supportsBrowserTranscription())) {
-    throw new Error("WebGPU is required for browser subtitle generation.");
-  }
-  if (
-    typeof AudioDecoder !== "function"
-    || typeof EncodedAudioChunk !== "function"
-    || typeof Worker !== "function"
-  ) {
-    throw new Error("Browser subtitle generation requires WebCodecs audio decoding.");
-  }
+type AudioWorkerOptions = {
+  onProgress?: ((progress: BrowserTranscriptionProgress) => void) | undefined;
+  signal?: AbortSignal | undefined;
+};
 
+function runAudioWorker<Result>(
+  request: Record<string, unknown>,
+  { onProgress, signal }: AudioWorkerOptions,
+): Promise<Result> {
   signal?.throwIfAborted();
-  return new Promise<BrowserTranscriptionResult>((resolve, reject) => {
+  return new Promise<Result>((resolve, reject) => {
     const worker = new Worker(
       `${basePath()}/audio-transcription-worker.js`,
       { type: "module" },
@@ -256,7 +245,7 @@ export async function transcribeReferenceVideo(
     };
     signal?.addEventListener("abort", abort, { once: true });
 
-    worker.onmessage = (event: MessageEvent<BrowserTranscriptionWorkerMessage>) => {
+    worker.onmessage = (event: MessageEvent<AudioWorkerMessage<Result>>) => {
       const message = event.data;
       if (message.type === "progress") {
         onProgress?.(message.progress);
@@ -272,7 +261,8 @@ export async function transcribeReferenceVideo(
         if (message.name === "NotReadableError" || message.name === "NotFoundError") {
           reject(localFileReadError());
         } else {
-          reject(new Error(message.message || "Browser subtitle generation failed."));
+          const text = message.message || "Browser subtitle generation failed.";
+          reject(message.undecodable ? new UndecodableAudioError(text) : new Error(text));
         }
       }
     };
@@ -280,11 +270,113 @@ export async function transcribeReferenceVideo(
       finish();
       reject(new Error(event.message || "The browser transcription worker failed."));
     };
-    worker.postMessage({
-      type: "transcribe",
-      file,
-      modelId,
-      wasmUrl: `${basePath()}/subtitle_merger_web_wasm.wasm`,
-    });
+    worker.postMessage({ ...request, wasmUrl: `${basePath()}/subtitle_merger_web_wasm.wasm` });
   });
+}
+
+// decodeAudioData holds the whole recording in memory, unlike the range demuxer.
+const pageDecodeByteLimit = 512 * 1024 * 1024;
+
+async function decodeInPage(file: File, sampleRate: number, cause: Error): Promise<AudioBuffer> {
+  if (file.size > pageDecodeByteLimit) {
+    throw new Error(
+      `${cause.message} Files over 512 MB must be MP4/MOV with AAC sound or WebM/MKV with Opus sound.`,
+    );
+  }
+  try {
+    const context = new OfflineAudioContext(1, 1, sampleRate);
+    return await context.decodeAudioData(await file.arrayBuffer());
+  } catch {
+    throw new Error(`This browser could not read any sound from ${file.name}.`);
+  }
+}
+
+function mixToMono(buffer: AudioBuffer): Float32Array {
+  const mono = new Float32Array(buffer.length);
+  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+    const samples = buffer.getChannelData(channel);
+    for (let index = 0; index < mono.length; index += 1) {
+      mono[index] = mono[index]! + samples[index]! / buffer.numberOfChannels;
+    }
+  }
+  return mono;
+}
+
+export async function transcribeReferenceVideo(
+  file: File,
+  modelId: string,
+  onProgress?: (progress: BrowserTranscriptionProgress) => void,
+  signal?: AbortSignal,
+  language?: string,
+) {
+  if (!modelId) {
+    throw new Error("Select a browser transcription model before generating subtitles.");
+  }
+
+  const runtime = await loadRuntime();
+  if (!(await runtime.supportsBrowserTranscription())) {
+    throw new Error("WebGPU is required for browser subtitle generation.");
+  }
+  if (
+    typeof AudioDecoder !== "function"
+    || typeof EncodedAudioChunk !== "function"
+    || typeof Worker !== "function"
+  ) {
+    throw new Error("Browser subtitle generation requires WebCodecs audio decoding.");
+  }
+
+  const request = { type: "transcribe", file, modelId, language };
+  const options = { onProgress, signal };
+  try {
+    return await runAudioWorker<BrowserTranscriptionResult>(request, options);
+  } catch (error) {
+    if (!(error instanceof UndecodableAudioError)) {
+      throw error;
+    }
+    const sampleRate = 16_000;
+    const samples = mixToMono(await decodeInPage(file, sampleRate, error));
+    return runAudioWorker<BrowserTranscriptionResult>(
+      { ...request, pcm: { samples, sampleRate } },
+      options,
+    );
+  }
+}
+
+export type BrowserWaveform = {
+  waveform: number[];
+  channels?: number;
+  sampleRate?: number;
+};
+
+export async function readWaveform(
+  file: File,
+  options: { durationMs: number; sampleCount: number; signal?: AbortSignal | undefined },
+): Promise<BrowserWaveform> {
+  const { durationMs, sampleCount, signal } = options;
+  try {
+    return await runAudioWorker<BrowserWaveform>(
+      { type: "waveform", file, durationMs, sampleCount },
+      { signal },
+    );
+  } catch (error) {
+    if (!(error instanceof UndecodableAudioError)) {
+      throw error;
+    }
+    const buffer = await decodeInPage(file, 8_000, error);
+    const samples = mixToMono(buffer);
+    const waveform = Array.from({ length: sampleCount }, (_, bucket) => {
+      const end = Math.floor(((bucket + 1) * samples.length) / sampleCount);
+      let peak = 0;
+      for (let index = Math.floor((bucket * samples.length) / sampleCount); index < end; index += 1) {
+        peak = Math.max(peak, Math.abs(samples[index]!));
+      }
+      return peak;
+    });
+    const peak = Math.max(...waveform);
+    return {
+      waveform: peak > 0 ? waveform.map((value) => value / peak) : waveform,
+      channels: buffer.numberOfChannels,
+      sampleRate: buffer.sampleRate,
+    };
+  }
 }
