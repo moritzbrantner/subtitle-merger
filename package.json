@@ -45,8 +45,8 @@
     "oxlint-tsgolint": "7.1.2000"
   },
   "overrides": {
-    "@moenarch/editor-core": "github:moritzbrantner/editor-core#982ece206f538ee8cc708c2964828fa3300f8ad4",
-    "@moritzbrantner/ui": "github:moritzbrantner/ui#6f7ee49ea747688bb3463a64cd981077974195b8"
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#8f04c397b79c033b745f7d929948049eee5e9e10",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#4478b4a27929d96b8c1864589584e9a177f648e9"
   },
   "trustedDependencies": [
     "@moenarch/editor-core",
