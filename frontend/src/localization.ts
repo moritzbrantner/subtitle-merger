@@ -37,6 +37,9 @@ export type AppMessages = {
   browse: string
   byPath: string
   local: string
+  mediaFirst: string
+  mergeTool: string
+  translationUnavailable: string
   oneFile: string
   replace: string
   addCue: string
@@ -146,6 +149,9 @@ const messages: Record<Locale, AppMessages> = {
     browse: 'Choose file',
     byPath: 'Open by path',
     local: 'Media stays on this device',
+    mediaFirst: 'Open the audio or video first, then add its subtitle files.',
+    mergeTool: 'Only have subtitle files? Merge them into one',
+    translationUnavailable: 'Translation here needs a current desktop version of Chrome.',
     oneFile: 'Choose one audio or video file.',
     replace: 'Replace this media and discard the current tracks?',
     addCue: 'Add cue',
@@ -271,6 +277,9 @@ const messages: Record<Locale, AppMessages> = {
     browse: 'Datei auswählen',
     byPath: 'Pfad öffnen',
     local: 'Medien bleiben auf diesem Gerät',
+    mediaFirst: 'Öffne zuerst die Audio- oder Videodatei und füge dann die Untertitel hinzu.',
+    mergeTool: 'Nur Untertiteldateien? Zu einer Datei zusammenführen',
+    translationUnavailable: 'Übersetzen braucht hier eine aktuelle Desktop-Version von Chrome.',
     oneFile: 'Wähle eine Audio- oder Videodatei.',
     replace: 'Medium ersetzen und aktuelle Spuren verwerfen?',
     addCue: 'Untertitel hinzufügen',
@@ -397,6 +406,9 @@ const messages: Record<Locale, AppMessages> = {
     browse: 'Elegir archivo',
     byPath: 'Abrir por ruta',
     local: 'Los archivos permanecen en este dispositivo',
+    mediaFirst: 'Abre primero el audio o vídeo y añade después los subtítulos.',
+    mergeTool: '¿Solo tienes subtítulos? Combínalos en un archivo',
+    translationUnavailable: 'Aquí, la traducción necesita una versión actual de Chrome para ordenador.',
     oneFile: 'Elige un archivo de audio o vídeo.',
     replace: '¿Reemplazar el archivo y descartar las pistas actuales?',
     addCue: 'Añadir subtítulo',

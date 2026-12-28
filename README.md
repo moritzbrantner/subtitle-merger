@@ -1,6 +1,10 @@
 # Subtitle Editor
 
-Edit subtitles against a local audio or video recording, generate and translate timed speech, and export the selected track. The local application uses Rust, React and Native WhisperX. The separate [static browser site](#static-browser-site) uses WebAssembly and WebGPU.
+Edit subtitles against a local audio or video recording, generate and translate timed speech, and export the selected track. 
+
+**[Open the editor in your browser](https://moritzbrantner.github.io/subtitle-merger/)**. It needs no installation and your media stays on your device. Generating subtitles there needs WebGPU, which current desktop Chrome and Edge usually offer.
+
+Run the local application below for larger models, word alignment, speaker detection and more file formats. It uses Rust, React and Native WhisperX. See [static browser site](#static-browser-site) for how the online version is built.
 
 ## Start the local application
 
@@ -61,7 +65,7 @@ Open **Speaker index** beside the cue search field to see cue counts, assign a n
 
 API clients can submit `model`, `alignment`, `diarize`, optional `speakerCount` and repeated `targetLanguage` fields with the existing media ID. The first successful translation remains in `translationTrack` and any others appear in `additionalTranslationTracks`, in request order. Add supported choices to the generation form and backend validation together, then exercise the same generation and export flow.
 
-The static GitHub Pages app can generate a transcription-only source track through the pinned browser WebGPU adapter also consumed by Native WhisperX. Browser generation has no server, Python, or CPU fallback; use `bun start` for alignment, translation, and the full host-native generation workflow.
+The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Translation there uses the browser's built-in translator, currently offered by desktop Chrome. Use `bun start` for alignment, speaker detection and the full host-native generation workflow.
 
 ### Startup options and troubleshooting
 
@@ -77,8 +81,8 @@ For a failed download, fix the reported network, permissions or disk-space issue
 
 ```text
 backend/    Rust API service and generation integration
-frontend/   React + TypeScript Vite editor
-site/       Static Next.js GitHub Pages application
+frontend/   React + TypeScript Vite editor, for the local app and GitHub Pages
+site/       Static Next.js merge tool, published at merge/
 web-wasm/   Dependency-free Rust browser core compiled to WebAssembly
 e2e/        Browser acceptance workflows
 docs/       ADRs and development notes
@@ -106,7 +110,9 @@ Host-native development is intentional because the application uses a native fil
 
 ### Static browser site
 
-The static `site/` application has its own dependency install. Install the browser target once, then build the Rust WebAssembly asset and start Next.js:
+GitHub Pages serves the editor from `frontend/` at the root and the merge tool from `site/` at `merge/`. `frontend/src/platform.ts` selects the local backend or the browser implementation in `frontend/src/browser/`. A new host-dependent feature goes into that contract and both implementations. The [publishing decision](docs/adr/0007-publish-the-editor-on-pages.md) lists the differences.
+
+The merge tool has its own dependency install. Install the browser target once, then build the Rust WebAssembly asset and start Next.js:
 
 ```sh
 bun install --cwd site
@@ -118,20 +124,22 @@ bun run --cwd site dev
 
 The static site accepts one Reference Video plus multiple SRT, WebVTT, ASS, or SSA files. It can also generate a timed source Subtitle Track from the Reference Video when WebGPU and browser media decoding are available. The generation path pins the same `audio-analysis-transcription-wasm` browser capability currently consumed by Native WhisperX, while Rust/WASM remains authoritative for subtitle serialization, parsing, editing, merging, and embedded-track extraction. Supported embedded text codecs are extracted into ordinary browser-local Subtitle Tracks; bitmap codecs such as PGS and VobSub are reported explicitly rather than silently ignored.
 
-The browser transcription path is fully browser-local without rereading the whole video into one buffer. Rust/WASM owns container demux planning and requests bounded `File.slice()` ranges; the dedicated browser worker currently emits MP4/MOV AAC or Matroska/WebM Opus packets to WebCodecs `AudioDecoder`. Decoded `AudioData` is passed to `audio-analysis`, which owns continuous downmix/resampling to 16 kHz mono, bounded Whisper backpressure, the reviewed Tiny/Base/Small model catalog, browser model caching, WebGPU pipeline lifecycle, and inference. Range acquisition pauses while decode/inference drains, so slow inference cannot create the old real-time capture backlog. There is no application-server, Python, CPU-inference, whole-video `arrayBuffer()`, or MediaStream fallback on the Pages surface; unsupported containers/codecs and owning-layer failures are reported explicitly.
+The browser transcription path is fully browser-local without rereading the whole video into one buffer. Rust/WASM owns container demux planning and requests bounded `File.slice()` ranges; the dedicated browser worker currently emits MP4/MOV AAC or Matroska/WebM Opus packets to WebCodecs `AudioDecoder`. Decoded `AudioData` is passed to `audio-analysis`, which owns continuous downmix/resampling to 16 kHz mono, bounded Whisper backpressure, the reviewed Tiny/Base/Small model catalog, browser model caching, WebGPU pipeline lifecycle, and inference. Range acquisition pauses while decode/inference drains, so slow inference cannot create the old real-time capture backlog. Other formats the browser can decode, such as WAV, MP3 and FLAC, are decoded in memory by the page, up to 512 MB. There is no application-server, Python, CPU-inference or MediaStream fallback on the Pages surface; unsupported containers/codecs and owning-layer failures are reported explicitly.
 
 Uploaded subtitle files retain their source document in the browser. Cue timing and source-text edits are applied by Rust and reserialized through the lossless subtitle document model before the browser replaces the track, preserving supported SRT identifiers/settings, WebVTT metadata blocks/settings, and ASS/SSA script/style/event metadata. Failed edits leave the previous document intact. Embedded tracks remain read-only until their extracted rich source document is retained by a later slice.
 
 No application API is called by the Pages build and there is no upload fallback: the selected media bytes remain in the browser. Video inspection runs in a Web Worker through a Rust-owned pull protocol. The browser services only exact `File.slice()` ranges requested by Rust, so large media payloads are not copied wholesale into WebAssembly memory. MP4 metadata reads are capped at 64 MiB, coalesced subtitle-sample reads at 4 MiB, and Matroska subtitle-block reads at 16 MiB.
 
-Build the exact static export used by GitHub Pages with:
+Build and test the exact site used by GitHub Pages with:
 
 ```sh
-bun run build:web-wasm
-bun run prepare:browser-transcription
-bun run --cwd site build
+export PAGES_BASE=/subtitle-merger/
+bun run build:pages
 node scripts/check-pages.mjs
+bun run test:pages
 ```
+
+Set `PAGES_URL=https://moritzbrantner.github.io/subtitle-merger/` to run the same tests against the deployment.
 
 ## Validation
 
@@ -155,7 +163,7 @@ bun run build
 
 Startup tests use injected tool downloads and temporary caches; they cover cold setup, cache reuse with downloads disabled, partial cleanup, retry and invalid responses without downloading large binaries in ordinary CI. Generation tests cover automatic-download configuration, retained/replayed progress, terminal state, polling recovery, failure/retry and registered media IDs. Browser acceptance simulates model lifecycle events rather than downloading real AI models. These tests do not substitute for a real cold-cache native inference run on a supported host.
 
-The `Pages` workflow separately compiles `web-wasm/` to `wasm32-unknown-unknown`, prepares and contract-checks the exact pinned browser transcription adapter, runs the Pages helper tests, typechecks and statically exports `site/`, verifies the generated assets, and deploys only from `main`.
+The `Pages` workflow separately compiles `web-wasm/` to `wasm32-unknown-unknown`, prepares and contract-checks the exact pinned browser transcription adapter, runs the Pages helper tests, typechecks and builds the editor and merge tool, verifies the generated assets, and deploys only from `main`.
 
 ## End-to-end tests
 

@@ -1,13 +1,9 @@
 import { LoaderCircle, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import {
-  fetchGenerationPreflight,
-  whisperModels,
-  type GenerationSettings,
-  type GenerationPreflight,
-} from '../generation/client'
+import type { GenerationSettings, GenerationPreflight } from '../generation/client'
 import { formatLanguageName, type AppMessages, type Locale } from '../localization'
+import { platform } from '../platform'
 
 const languageOptions = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'] as const
 
@@ -39,9 +35,11 @@ export function GenerationPanel({
   )
   const [readiness, setReadiness] = useState<GenerationPreflight>()
   const [readinessError, setReadinessError] = useState<string>()
+  const unavailable = readiness?.unavailableReason
+  const translates = readiness?.translationAvailable !== false
   useEffect(() => {
     const controller = new AbortController()
-    void fetchGenerationPreflight(fetch, controller.signal).then(
+    void platform.generation.preflight(controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) {
           setReadiness(value)
@@ -66,11 +64,11 @@ export function GenerationPanel({
             value={model}
             disabled={isGenerating}
             onChange={(event) => {
-              const selected = whisperModels.find((id) => id === event.target.value)
+              const selected = platform.generation.models.find((id) => id === event.target.value)
               if (selected) change({ model: selected })
             }}
           >
-            {whisperModels.map((id) => (
+            {platform.generation.models.map((id) => (
               <option key={id} value={id}>
                 Whisper {id[0].toUpperCase() + id.slice(1)}
               </option>
@@ -90,7 +88,9 @@ export function GenerationPanel({
               })
             }}
           >
-            <option value="">{messages.noSourceLanguage}</option>
+            {!platform.generation.requiresLanguage && (
+              <option value="">{messages.noSourceLanguage}</option>
+            )}
             {languageOptions.map((code) => (
               <option key={code} value={code}>
                 {formatLanguageName(locale, code)}
@@ -100,15 +100,17 @@ export function GenerationPanel({
         </label>
       </div>
       <div className="generation-switches">
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={alignment}
-            disabled={isGenerating}
-            onChange={(event) => change({ alignment: event.target.checked })}
-          />
-          {messages.wordAlignment}
-        </label>
+        {platform.generation.alignment && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={alignment}
+              disabled={isGenerating}
+              onChange={(event) => change({ alignment: event.target.checked })}
+            />
+            {messages.wordAlignment}
+          </label>
+        )}
         {readiness?.diarizationAvailable && (
           <label className="checkbox-label">
             <input
@@ -144,7 +146,7 @@ export function GenerationPanel({
           {messages.translateTo}
           <select
             value=""
-            disabled={isGenerating || !sourceLanguage || !available.length}
+            disabled={isGenerating || !translates || !sourceLanguage || !available.length}
             onChange={(event) => change({ targetLanguages: [...targetLanguages, event.target.value] })}
           >
             <option value="" disabled>
@@ -172,8 +174,9 @@ export function GenerationPanel({
           </button>
         ))}
       </div>
+      {!translates && <small>{messages.translationUnavailable}</small>}
       {!sourceLanguage && <small>{messages.translateHint}</small>}
-      <button className="primary generate-button" disabled={isGenerating} onClick={onGenerate}>
+      <button className="primary generate-button" disabled={isGenerating || !!unavailable} onClick={onGenerate}>
         {isGenerating ? <LoaderCircle className="spin" /> : <Sparkles />}
         {isGenerating ? messages.generationRunning : messages.generateSubtitles}
       </button>
@@ -182,9 +185,9 @@ export function GenerationPanel({
           {messages.cancel}
         </button>
       )}
-      {(generationMessage || readinessError) && (
+      {(generationMessage || readinessError || unavailable) && (
         <p className="generation-status" role="status">
-          {generationMessage || readinessError}
+          {generationMessage || readinessError || unavailable}
         </p>
       )}
       {readiness && (

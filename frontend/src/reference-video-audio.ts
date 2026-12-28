@@ -11,6 +11,7 @@ export type ReferenceVideoAudio = {
 }
 
 type ReferenceVideoAudioSource = {
+  id?: string
   audioUrl?: string
   filename: string
   mediaUrl: string

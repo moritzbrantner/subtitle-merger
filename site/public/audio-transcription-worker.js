@@ -105,15 +105,87 @@ function acknowledge(wasm, handle, label) {
   }
 }
 
-async function transcribeFile(file, wasmUrl, modelId) {
-  if (typeof AudioDecoder !== "function" || typeof EncodedAudioChunk !== "function") {
-    throw new Error("Browser subtitle generation requires WebCodecs AudioDecoder support.");
-  }
+const PCM_CHUNK_SECONDS = 1;
+
+function reportProgress(progress) {
+  self.postMessage({ type: "progress", progress });
+}
+
+async function createTranscriptionSession({ source, modelId, language }) {
   if (!(await transcription.supportsBrowserTranscription())) {
     throw new Error("WebGPU is required for browser subtitle generation.");
   }
   if (typeof transcription.createBrowserDecodedAudioTranscriptionSession !== "function") {
     throw new Error("The browser transcription runtime does not expose decoded-audio transcription.");
+  }
+  return transcription.createBrowserDecodedAudioTranscriptionSession({
+    source,
+    modelId,
+    ...(language ? { language } : {}),
+    onProgress: reportProgress,
+  });
+}
+
+// Consumes the same decoded frames as transcription, but keeps only one peak per bucket.
+function createWaveformSession({ durationMs, sampleCount }) {
+  const waveform = new Array(sampleCount).fill(0);
+  let sampleRate;
+  let channels;
+  return {
+    bufferedSeconds: 0,
+    async push(audioData) {
+      try {
+        sampleRate = audioData.sampleRate;
+        channels = audioData.numberOfChannels;
+        const plane = new Float32Array(audioData.numberOfFrames);
+        const bucketsPerFrame = (sampleCount * 1000) / (durationMs * sampleRate);
+        const first = ((audioData.timestamp / 1000) * sampleCount) / durationMs;
+        for (let channel = 0; channel < channels; channel += 1) {
+          audioData.copyTo(plane, { planeIndex: channel, format: "f32-planar" });
+          for (let index = 0; index < plane.length; index += 1) {
+            const bucket = Math.floor(first + index * bucketsPerFrame);
+            if (bucket >= 0 && bucket < sampleCount) {
+              waveform[bucket] = Math.max(waveform[bucket], Math.abs(plane[index]));
+            }
+          }
+        }
+      } finally {
+        audioData.close();
+      }
+    },
+    async flush() {
+      const peak = Math.max(...waveform);
+      return {
+        waveform: peak > 0 ? waveform.map((value) => value / peak) : waveform,
+        channels,
+        sampleRate,
+      };
+    },
+  };
+}
+
+// Formats the range demuxer does not cover arrive as mono PCM the page already decoded.
+async function consumePcm({ samples, sampleRate }, session) {
+  const chunk = Math.round(sampleRate * PCM_CHUNK_SECONDS);
+  for (let start = 0; start < samples.length; start += chunk) {
+    const data = samples.slice(start, start + chunk);
+    await session.push(
+      new AudioData({
+        format: "f32-planar",
+        sampleRate,
+        numberOfFrames: data.length,
+        numberOfChannels: 1,
+        timestamp: Math.round((start / sampleRate) * 1_000_000),
+        data,
+      }),
+    );
+  }
+  return session.flush();
+}
+
+async function decodeFile(file, wasmUrl, session) {
+  if (typeof AudioDecoder !== "function" || typeof EncodedAudioChunk !== "function") {
+    throw new Error("Browser subtitle generation requires WebCodecs AudioDecoder support.");
   }
 
   const wasm = await loadWasm(wasmUrl);
@@ -122,18 +194,14 @@ async function transcribeFile(file, wasmUrl, modelId) {
     throw new Error("Rust could not create an audio demux session.");
   }
 
-  const session = transcription.createBrowserDecodedAudioTranscriptionSession({
-    source: file.name,
-    modelId,
-    onProgress: (progress) => self.postMessage({ type: "progress", progress }),
-  });
-
   let decoder;
+  let received = false;
   let decoderFailure;
   let processing = Promise.resolve();
   let transferred = 0;
 
   const queueDecodedAudio = (audioData) => {
+    received = true;
     processing = processing.then(async () => {
       if (decoderFailure) {
         audioData.close();
@@ -160,19 +228,7 @@ async function transcribeFile(file, wasmUrl, modelId) {
         if (decoderFailure) {
           throw decoderFailure;
         }
-        const result = await session.flush();
-        self.postMessage({
-          type: "result",
-          result: {
-            ...result,
-            attributes: {
-              ...result.attributes,
-              mediaAcquisition: "wasm-range",
-              audioDecode: "webcodecs",
-            },
-          },
-        });
-        return;
+        return await session.flush();
       }
 
       if (status.status === "error") {
@@ -289,6 +345,12 @@ async function transcribeFile(file, wasmUrl, modelId) {
 
       throw new Error("Rust returned an unknown audio-demux state.");
     }
+  } catch (error) {
+    // Before any audio arrived, another decoder may still be able to read this file.
+    if (!received && error instanceof Error) {
+      error.undecodable = true;
+    }
+    throw error;
   } finally {
     if (decoder && decoder.state !== "closed") {
       decoder.close();
@@ -297,24 +359,46 @@ async function transcribeFile(file, wasmUrl, modelId) {
   }
 }
 
-self.onmessage = async (event) => {
-  const message = event.data;
-  if (
-    !message
-    || message.type !== "transcribe"
-    || !(message.file instanceof File)
-    || typeof message.modelId !== "string"
-  ) {
-    return;
-  }
+async function transcribe({ file, pcm, wasmUrl, modelId, language }) {
+  const session = await createTranscriptionSession({ source: file.name, modelId, language });
+  const result = pcm
+    ? await consumePcm(pcm, session)
+    : await decodeFile(file, wasmUrl, session);
+  return {
+    ...result,
+    attributes: {
+      ...result.attributes,
+      mediaAcquisition: pcm ? "page-decode" : "wasm-range",
+      audioDecode: pcm ? "web-audio" : "webcodecs",
+    },
+  };
+}
 
+function operation(message) {
+  if (!(message?.file instanceof File)) {
+    return undefined;
+  }
+  if (message.type === "transcribe" && typeof message.modelId === "string") {
+    return transcribe(message);
+  }
+  if (message.type === "waveform" && message.durationMs > 0 && message.sampleCount > 0) {
+    return decodeFile(message.file, message.wasmUrl, createWaveformSession(message));
+  }
+  return undefined;
+}
+
+self.onmessage = async (event) => {
   try {
-    await transcribeFile(message.file, message.wasmUrl, message.modelId);
+    const pending = operation(event.data);
+    if (pending) {
+      self.postMessage({ type: "result", result: await pending });
+    }
   } catch (error) {
     self.postMessage({
       type: "error",
       message: error instanceof Error ? error.message : "Browser subtitle generation failed.",
       name: error instanceof DOMException ? error.name : undefined,
+      undecodable: error?.undecodable === true,
     });
   }
 };

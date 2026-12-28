@@ -1,27 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AppMessages } from '../localization'
-import {
-  loadReferenceVideoAudio,
-  type ReferenceVideoAudio,
-} from '../reference-video-audio'
+import { platform, type MediaPlatform } from '../platform'
+import type { ReferenceVideoAudio } from '../reference-video-audio'
 import type { SubtitleAsset } from '../subtitle-session'
-import {
-  loadSubtitleAssets,
-  requestVideoLoad,
-  type LoadedVideo,
-  type LoadWarning,
-  type VideoLoadResponse,
-} from '../video-load'
+import type { LoadedVideo, LoadWarning, VideoLoadResponse } from '../video-load'
 import {
   probeReferenceVideoMetadata,
   type ReferenceVideo,
 } from './reference-video'
 
-type ReferenceVideoLoadDependencies = {
-  requestVideoLoad: typeof requestVideoLoad
+type ReferenceVideoLoadDependencies = Omit<MediaPlatform, 'releaseMedia'> & {
   probeReferenceVideoMetadata: typeof probeReferenceVideoMetadata
-  loadSubtitleAssets: typeof loadSubtitleAssets
-  loadReferenceVideoAudio: typeof loadReferenceVideoAudio
+  releaseMedia?: MediaPlatform['releaseMedia']
 }
 
 type LoadedReferenceVideoSession = {
@@ -44,10 +34,8 @@ type ReferenceVideoLoadCallbacks = {
 }
 
 const defaultDependencies: ReferenceVideoLoadDependencies = {
-  requestVideoLoad,
+  ...platform.media,
   probeReferenceVideoMetadata,
-  loadSubtitleAssets,
-  loadReferenceVideoAudio,
 }
 
 export function createReferenceVideoLoadController(
@@ -56,10 +44,7 @@ export function createReferenceVideoLoadController(
   let currentAttempt = 0
   let active: LoadedVideo | undefined
   function release(media?: LoadedVideo) {
-    if (!media?.audioUrl) { return }
-    void fetch('/api/media/' + encodeURIComponent(media.id), {
-      method: 'DELETE', keepalive: true,
-    }).catch(error => console.warn('Media cleanup failed', error))
+    if (media) { dependencies.releaseMedia?.(media) }
   }
   let referenceAudioAbort: AbortController | undefined
 

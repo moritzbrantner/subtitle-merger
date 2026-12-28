@@ -55,6 +55,7 @@ export type SubtitleJob = {
 export type SubtitleJobProgress = {
   state: 'running'
   phase: SubtitleJobPhase
+  percent?: number
 }
 
 export type SubtitleJobUpdate =

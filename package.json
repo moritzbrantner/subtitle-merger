@@ -19,6 +19,8 @@
     "build:frontend": "bun run --cwd frontend build",
     "build:web-wasm": "node scripts/build-web-wasm.mjs",
     "build:site": "bun run build:web-wasm && bun run prepare:browser-transcription && bun run --cwd site build",
+    "build:pages": "bun run build:web-wasm && bun run prepare:browser-transcription && node scripts/build-pages.mjs",
+    "test:pages": "bunx playwright test e2e/pages-editor.acceptance.spec.ts --config playwright.pages-editor.config.ts --retries=0",
     "check": "bun run check:boundaries && bun run test:startup && bun run --cwd frontend lint && bun run --cwd frontend test && bun run build:frontend && cargo check --manifest-path backend/Cargo.toml && cargo test --manifest-path backend/Cargo.toml && cargo test --manifest-path web-wasm/Cargo.toml --locked",
     "source:checkouts": "node scripts/source-checkouts.mjs",
     "source:verify-graph": "bash scripts/source-deps verify-graph",

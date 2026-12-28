@@ -156,7 +156,15 @@ export async function requestVideoLoad(
   return parseVideoLoadResponse(value)
 }
 
-function toTimelineTextFormat(format: string): TimelineTextFormat | undefined {
+export function releaseMedia(media: LoadedVideo) {
+  // Only imported media carries an audio URL; media opened by path is not owned by the editor.
+  if (!media.audioUrl) { return }
+  void fetch('/api/media/' + encodeURIComponent(media.id), {
+    method: 'DELETE', keepalive: true,
+  }).catch((error) => console.warn('Media cleanup failed', error))
+}
+
+export function toTimelineTextFormat(format: string): TimelineTextFormat | undefined {
   switch (format) {
     case 'ass':
     case 'ssa':

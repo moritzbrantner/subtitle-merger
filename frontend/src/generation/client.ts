@@ -21,7 +21,7 @@ export const whisperModels = ['tiny', 'base', 'small', 'medium', 'large-v3'] as 
 export type GenerationSettings = {
   sourceLanguage: string
   targetLanguages: string[]
-  model: (typeof whisperModels)[number]
+  model: WhisperModel
   alignment: boolean
   diarize: boolean
   speakerCount?: number
@@ -36,8 +36,12 @@ export type SubtitleJobSubscription = {
   close: () => void
 }
 
+export type WhisperModel = (typeof whisperModels)[number]
+
 export type GenerationPreflight = {
   ready: boolean
+  unavailableReason?: string
+  translationAvailable?: boolean
   cacheDir: string
   modelDownloadsAutomatic: boolean
   diarizationAvailable: boolean

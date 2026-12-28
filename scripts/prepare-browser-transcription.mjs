@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const repositoryRoot = resolve(import.meta.dirname, "..");
-const audioAnalysisRevision = "f5b377b8caed6eb189f941dfab3e1c8989c2c8f0";
+const audioAnalysisRevision = "69140d135f38707c48b38bf020d855d9ba7db1ef";
 const audioAnalysisRepository = "https://github.com/moritzbrantner/audio-analysis.git";
 const sourcePath = "packages/audio-analysis-transcription-wasm/index.js";
 const publicDirectory = resolve(repositoryRoot, "site", "public");
@@ -33,6 +33,7 @@ try {
   const requiredContract = [
     "export function browserTranscriptionModels()",
     "export function browserTranscriptionCapabilities()",
+    "export function browserTranscriptionLanguages()",
     "export async function supportsBrowserTranscription()",
     "export async function transcribeAudioBlob",
     "export function createBrowserDecodedAudioTranscriptionSession",

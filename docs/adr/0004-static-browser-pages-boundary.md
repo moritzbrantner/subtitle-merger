@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-09-07
+Accepted — 2026-09-07. Amended by [ADR 0007](0007-publish-the-editor-on-pages.md).
 
 ## Context
 
