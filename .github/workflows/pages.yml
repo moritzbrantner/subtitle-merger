@@ -47,6 +47,8 @@ jobs:
           bun-version: latest
       - name: Test Rust browser core
         run: cargo test --manifest-path web-wasm/Cargo.toml --locked
+      - name: Install wasm-pack
+        run: command -v wasm-pack || cargo install wasm-pack --version 0.14.0 --locked
       - name: Install editor dependencies
         run: bun install --frozen-lockfile
       - name: Install merge tool dependencies

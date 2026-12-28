@@ -33,17 +33,55 @@ export function createBrowserDecodedAudioTranscriptionSession({ modelId, languag
     async flush() {
       if (peak <= 0.01) throw new Error("No audible samples reached the model.");
       const text = modelId.split("-").pop() + " heard " + language;
-      return { language, text, segments: [{ startSeconds: 0.1, endSeconds: 1.2, text }] };
+      const segments = [
+        { startSeconds: 0.1, endSeconds: 1, text },
+        { startSeconds: 1, endSeconds: 1.8, text: "Second line." },
+      ];
+      return { language, text, segments };
     },
   };
 }
+export const createBrowserPcmResampler = () => ({ push: ([plane]) => plane, close() {} });
 `
+
+// Replaces the Helsinki models. Sentence splitting, batching and pivoting stay real.
+const helsinkiStub = `
+export async function translateBrowserSegments(segments, { sourceLanguage, targetLanguage }) {
+  if (targetLanguage === "fr") throw new Error("French is not reachable.");
+  return {
+    segments: segments.map(({ id, text }) => ({ id, text: sourceLanguage + ">" + targetLanguage + " " + text })),
+  };
+}
+`
+
+// Replaces the gated download and the speaker models. Storage and speaker assignment stay real.
+const pyannoteResourcesStub = `
+export async function loadCommunityDiarizationResources({ token }) {
+  if (token !== "hf_valid") throw new Error("Check your HF_TOKEN.");
+  return { modelId: "stub", files: { "model.bin": new Uint8Array([1, 2, 3]) } };
+}
+`
+const pyannoteCommunityStub = `
+export const createBrowserCommunityDiarizationAdapter = () => ({
+  async diarize(samples, bundle) {
+    if (!samples.length || bundle.files["model.bin"]?.length !== 3) throw new Error("Bad input.");
+    return { segments: [{ speaker: "SPEAKER_00", startSeconds: 0, endSeconds: 0.9 }] };
+  },
+  async dispose() {},
+});
+`
+
+const vendorStubs = {
+  'audio-analysis-transcription.js': whisperStub,
+  'browser-translation.js': helsinkiStub,
+  'pyannote-resources.js': pyannoteResourcesStub,
+  'pyannote-community.js': pyannoteCommunityStub,
+}
 
 const translatorStub = () => {
   Object.assign(globalThis, {
     Translator: {
       create: async ({ targetLanguage }: { targetLanguage: string }) => {
-        if (targetLanguage === 'fr') throw new Error('French is not installed.')
         return {
           translate: async (text: string) => `${targetLanguage}: ${text}`,
           destroy() {},
@@ -58,9 +96,11 @@ async function openEditor(page: Page) {
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.includes('/api/')) backendCalls.push(request.url())
   })
-  await page.route('**/vendor/audio-analysis-transcription.js', (route) =>
-    route.fulfill({ contentType: 'text/javascript', body: whisperStub }),
-  )
+  for (const [name, body] of Object.entries(vendorStubs)) {
+    await page.route(`**/vendor/${name}`, (route) =>
+      route.fulfill({ contentType: 'text/javascript', body }),
+    )
+  }
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Subtitle Editor' })).toBeVisible()
   return backendCalls
@@ -83,14 +123,16 @@ test('transcribes, translates, edits, undoes and exports without a server', asyn
 
   await page.getByRole('combobox', { name: 'Model' }).selectOption('small')
   await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('en')
-  await page.getByRole('combobox', { name: 'Translate to' }).selectOption('de')
-  await page.getByRole('combobox', { name: 'Translate to' }).selectOption('fr')
+  for (const language of ['de', 'fr', 'it']) {
+    await page.getByRole('combobox', { name: 'Translate to' }).selectOption(language)
+  }
   await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
 
   await expect(clip(page, 'Subtitles — EN')).toBeVisible()
   await expect(clip(page, 'Translation — DE')).toBeVisible()
+  await expect(clip(page, 'Translation — IT')).toBeVisible()
   await expect(clip(page, 'Translation — FR')).toHaveCount(0)
-  await expect(page.getByText(/FR: French is not installed/)).toBeVisible()
+  await expect(page.getByText(/FR translation failed\. French is not reachable/)).toBeVisible()
 
   const text = page.getByRole('textbox', { name: /Subtitle text/ }).first()
   await expect(text).toHaveValue(/small heard en/)
@@ -108,6 +150,52 @@ test('transcribes, translates, edits, undoes and exports without a server', asyn
   await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click()
   expect(await readFile((await (await downloading).path())!, 'utf8')).toContain('Edited online')
   expect(backendCalls).toEqual([])
+})
+
+test('unlocks pyannote with a token once, labels speakers and translates through English', async ({
+  page,
+}) => {
+  await openEditor(page)
+  await chooseMedia(page, video)
+  await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('de')
+  await page.getByRole('combobox', { name: 'Translate to' }).selectOption('es')
+  await page.getByRole('checkbox', { name: 'Identify speakers' }).check()
+  const generate = page.getByRole('button', { name: 'Generate subtitles', exact: true })
+  await expect(generate).toBeDisabled()
+
+  const token = page.getByLabel('Hugging Face token')
+  await token.fill('hf_wrong')
+  await page.getByRole('button', { name: 'Unlock pyannote' }).click()
+  await expect(page.getByRole('alert')).toContainText('Check your HF_TOKEN.')
+  await token.fill('hf_valid')
+  await page.getByRole('button', { name: 'Unlock pyannote' }).click()
+  await expect(page.getByText('pyannote is ready in this browser.')).toBeVisible()
+
+  await generate.click()
+  await expect(clip(page, 'Translation — ES · SPEAKER_00')).toBeVisible()
+  await expect(page.getByText(/No voice was found behind 1 of 2 lines/)).toBeVisible()
+  await expect(page.getByRole('textbox', { name: /Subtitle text/ }).first()).toHaveValue(
+    'base heard de',
+  )
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const track = dialog.getByRole('combobox', { name: 'Track' })
+  const spanish = track.locator('option', { hasText: 'Translation — ES' })
+  await track.selectOption((await spanish.getAttribute('value'))!)
+  const downloading = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click()
+  const exported = await readFile((await (await downloading).path())!, 'utf8')
+  expect(exported).toContain('SPEAKER_00')
+  expect(exported).toContain('en>es de>en base heard de')
+
+  await page.reload()
+  await chooseMedia(page, video)
+  await page.getByRole('checkbox', { name: 'Identify speakers' }).check()
+  await expect(page.getByText('pyannote is ready in this browser.')).toBeVisible()
+  await page.getByRole('button', { name: 'Remove model' }).click()
+  await expect(page.getByLabel('Hugging Face token')).toHaveValue('')
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
+  expect(stored).not.toContain('hf_valid')
 })
 
 test('transcribes audio the range demuxer cannot read', async ({ page }, testInfo) => {

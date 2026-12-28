@@ -207,26 +207,27 @@ export async function inspectBrowserTranscriptionSupport(): Promise<BrowserTrans
   }
 }
 
-type AudioWorkerMessage<Result> =
+type WorkerMessage<Result> =
   | { type: "result"; result: Result }
   | { type: "progress"; progress: BrowserTranscriptionProgress }
   | { type: "error"; message: string; name?: string; undecodable?: boolean };
 
 class UndecodableAudioError extends Error {}
 
-type AudioWorkerOptions = {
+type BrowserWorkerOptions = {
   onProgress?: ((progress: BrowserTranscriptionProgress) => void) | undefined;
   signal?: AbortSignal | undefined;
 };
 
-function runAudioWorker<Result>(
+export function runBrowserWorker<Result>(
+  script: string,
   request: Record<string, unknown>,
-  { onProgress, signal }: AudioWorkerOptions,
+  { onProgress, signal }: BrowserWorkerOptions,
 ): Promise<Result> {
   signal?.throwIfAborted();
   return new Promise<Result>((resolve, reject) => {
     const worker = new Worker(
-      `${basePath()}/audio-transcription-worker.js`,
+      `${basePath()}/${script}`,
       { type: "module" },
     );
     let settled = false;
@@ -245,7 +246,7 @@ function runAudioWorker<Result>(
     };
     signal?.addEventListener("abort", abort, { once: true });
 
-    worker.onmessage = (event: MessageEvent<AudioWorkerMessage<Result>>) => {
+    worker.onmessage = (event: MessageEvent<WorkerMessage<Result>>) => {
       const message = event.data;
       if (message.type === "progress") {
         onProgress?.(message.progress);
@@ -272,6 +273,10 @@ function runAudioWorker<Result>(
     };
     worker.postMessage({ ...request, wasmUrl: `${basePath()}/subtitle_merger_web_wasm.wasm` });
   });
+}
+
+function runAudioWorker<Result>(request: Record<string, unknown>, options: BrowserWorkerOptions) {
+  return runBrowserWorker<Result>("audio-transcription-worker.js", request, options);
 }
 
 // decodeAudioData holds the whole recording in memory, unlike the range demuxer.
@@ -339,6 +344,18 @@ export async function transcribeReferenceVideo(
       { ...request, pcm: { samples, sampleRate } },
       options,
     );
+  }
+}
+
+/** Decodes the whole recording to 16 kHz mono. */
+export async function readSpeechSamples(file: File, signal?: AbortSignal): Promise<Float32Array> {
+  try {
+    return await runAudioWorker<Float32Array>({ type: "samples", file }, { signal });
+  } catch (error) {
+    if (!(error instanceof UndecodableAudioError)) {
+      throw error;
+    }
+    return mixToMono(await decodeInPage(file, 16_000, error));
   }
 }
 

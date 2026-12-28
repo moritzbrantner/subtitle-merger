@@ -4,7 +4,7 @@ Edit subtitles against a local audio or video recording, generate and translate 
 
 **[Open the editor in your browser](https://moritzbrantner.github.io/subtitle-merger/)**. It needs no installation and your media stays on your device. Generating subtitles there needs WebGPU, which current desktop Chrome and Edge usually offer.
 
-Run the local application below for larger models, word alignment, speaker detection and more file formats. It uses Rust, React and Native WhisperX. See [static browser site](#static-browser-site) for how the online version is built.
+Run the local application below for larger models, word alignment and more file formats. It uses Rust, React and Native WhisperX. See [static browser site](#static-browser-site) for how the online version is built.
 
 ## Start the local application
 
@@ -65,7 +65,11 @@ Open **Speaker index** beside the cue search field to see cue counts, assign a n
 
 API clients can submit `model`, `alignment`, `diarize`, optional `speakerCount` and repeated `targetLanguage` fields with the existing media ID. The first successful translation remains in `translationTrack` and any others appear in `additionalTranslationTracks`, in request order. Add supported choices to the generation form and backend validation together, then exercise the same generation and export flow.
 
-The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Translation there uses the browser's built-in translator, currently offered by desktop Chrome. Use `bun start` for alignment, speaker detection and the full host-native generation workflow.
+The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Use `bun start` for word alignment and the full host-native generation workflow.
+
+Online translation uses Helsinki-NLP OPUS-MT models between English, German, French, Spanish and Dutch. Desktop Chrome adds the other languages with its built-in translator. OPUS-MT can invent text for one- or two-word lines, so review those.
+
+To identify speakers online, enable **Identify speakers**, accept the [pyannote community-1 terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and paste a Hugging Face token with read access. The token goes only to Hugging Face and is not saved. The browser keeps the model, so you need the token once. Recordings can be up to one hour long. A line without a speaker means pyannote found no voice there, which often reveals text that Whisper invented during silence.
 
 ### Startup options and troubleshooting
 

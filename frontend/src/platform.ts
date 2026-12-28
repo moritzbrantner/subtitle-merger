@@ -18,11 +18,24 @@ export type MediaPlatform = {
   releaseMedia: (media: LoadedVideo) => void
 }
 
+/** Present when the speaker model is gated and must be unlocked in the editor first. */
+export type SpeakerAccessPlatform = {
+  isUnlocked: () => Promise<boolean>
+  unlock: (
+    token: string,
+    onProgress: (message: string) => void,
+    signal: AbortSignal,
+  ) => Promise<void>
+  lock: () => Promise<void>
+}
+
 type GenerationPlatform = {
   models: readonly WhisperModel[]
   defaultModel: WhisperModel
   alignment: boolean
   requiresLanguage: boolean
+  canTranslate: (source: string, target: string) => boolean
+  speakerAccess?: SpeakerAccessPlatform
   preflight: (signal?: AbortSignal) => Promise<GenerationPreflight>
   startSubtitleGeneration: typeof startSubtitleGeneration
   subscribeSubtitleJob: typeof subscribeSubtitleJob
@@ -45,6 +58,7 @@ const localPlatform: EditorPlatform = {
     defaultModel: 'small',
     alignment: true,
     requiresLanguage: false,
+    canTranslate: () => true,
     preflight: (signal) => fetchGenerationPreflight(fetch, signal),
     startSubtitleGeneration,
     subscribeSubtitleJob,
