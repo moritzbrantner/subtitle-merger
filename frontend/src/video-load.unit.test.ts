@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { loadSubtitleAssets, requestVideoLoad, type VideoLoadResponse } from './video-load'
+import {
+  filenameLanguage,
+  loadSubtitleAssets,
+  requestVideoLoad,
+  type VideoLoadResponse,
+} from './video-load'
 
 const load: VideoLoadResponse = {
   loadId: 'load-1',
@@ -98,4 +103,13 @@ describe('loadSubtitleAssets', () => {
       { filename: 'movie.de.srt', message: 'subtitle file could not be read' },
     ])
   })
+})
+
+it('reads the language from subtitle filenames without mistaking other parts for one', () => {
+  expect(filenameLanguage('movie.de.srt')).toBe('de')
+  expect(filenameLanguage('My.Movie.2024.pt-BR.forced.srt')).toBe('pt-br')
+  expect(filenameLanguage('movie.eng.vtt')).toBe('eng')
+  for (const name of ['de.srt', 'movie.srt', 'movie.cut.srt', 'movie.1080p.srt']) {
+    expect(filenameLanguage(name)).toBeUndefined()
+  }
 })

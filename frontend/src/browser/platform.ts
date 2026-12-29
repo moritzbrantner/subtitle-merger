@@ -12,9 +12,11 @@ export const browserPlatform: EditorPlatform = {
   generation: {
     models: ['tiny', 'base', 'small'],
     defaultModel: 'base',
-    alignment: false,
+    alignsByDefault: false,
+    alignmentDownload: (language) => (language === 'en' ? '0.4 GB' : '1.3 GB'),
     requiresLanguage: true,
     canTranslate,
+    speakerModels: speakerAccess.speakerModels,
     speakerAccess,
     ...generation,
   },
