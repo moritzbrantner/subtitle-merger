@@ -15,6 +15,8 @@ export type GenerationProgress = {
   percent?: number
   /** First measurement of the current activity, the basis for the time left. */
   measured?: { at: number; percent: number }
+  /** When the percentage last changed. */
+  changedAt?: number
 }
 
 export function planProgress(
@@ -51,14 +53,22 @@ export function advanceProgress(
   const same = phase === progress.activity && current === active
   const measured =
     percent === undefined ? undefined : ((same && progress.measured) || { at: now, percent })
-  return { steps, activity: phase, percent, measured }
+  const changedAt = same && percent === progress.percent ? progress.changedAt : now
+  return { steps, activity: phase, percent, measured, changedAt }
 }
 
-/** Estimates only after enough progress to be useful. */
-export function millisecondsLeft({ percent, measured }: GenerationProgress, now: number) {
-  if (percent === undefined || !measured) return undefined
+/**
+ * Estimates only after enough progress to be useful. The speed comes from the last change, so the
+ * time counts down until the next one. An overdue change gives no estimate.
+ */
+export function millisecondsLeft(
+  { percent, measured, changedAt }: GenerationProgress,
+  now: number,
+) {
+  if (percent === undefined || !measured || changedAt === undefined) return undefined
   const gained = percent - measured.percent
-  const elapsed = now - measured.at
-  if (gained < 3 || elapsed < 3000) return undefined
-  return (elapsed / gained) * (100 - percent)
+  const elapsed = changedAt - measured.at
+  if (gained < 5 || elapsed < 3000) return undefined
+  const left = (elapsed / gained) * (100 - percent) - (now - changedAt)
+  return left > 0 ? left : undefined
 }

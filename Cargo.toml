@@ -1,3 +1,10 @@
 [workspace]
 members = ["backend"]
 resolver = "3"
+
+# Native WhisperX needs these unreleased audio crates. Keep the revision equal to the one in its
+# .coding-tooling.source-deps.json, and remove this section once they are published.
+[patch.crates-io]
+moenarch-audio-analysis-io = { git = "https://github.com/moritzbrantner/audio-analysis", rev = "c5eda3732ded939c99e6e07cf6f340d7cce93cdc" }
+moenarch-audio-analysis-speakers = { git = "https://github.com/moritzbrantner/audio-analysis", rev = "c5eda3732ded939c99e6e07cf6f340d7cce93cdc" }
+moenarch-audio-analysis-transcription = { git = "https://github.com/moritzbrantner/audio-analysis", rev = "c5eda3732ded939c99e6e07cf6f340d7cce93cdc" }

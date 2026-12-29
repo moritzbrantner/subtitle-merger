@@ -73,7 +73,7 @@ The online editor generates subtitles with Whisper Tiny, Base or Small through t
 
 Online translation uses Helsinki-NLP OPUS-MT models between English, German, French, Spanish and Dutch. Desktop Chrome adds the other languages with its built-in translator. OPUS-MT can invent text for one- or two-word lines, so review those.
 
-While subtitles are generated, the panel lists the steps with their elapsed time. Online, each step also shows how much is done and estimates the time left. Native WhisperX reports only the start and end of its steps, so the local editor shows the current step without a percentage.
+While subtitles are generated, the panel lists the steps with their elapsed time. Transcription, alignment, speaker detection and translation also show how much is done and estimate the time left. Loading models and reading the media cannot be measured. Model downloads show a percentage only online.
 
 **Word alignment** moves every line to its spoken words. Online it is off by default, because the model for English is a download of up to 0.4 GB and the one for another language up to 1.3 GB. It supports every spoken language in the list. After a run, the editor names lines whose words barely match the sound. Whisper may have misheard or invented those. To add a language, add a character-based wav2vec2 ONNX model to `site/public/alignment-worker.js`.
 
