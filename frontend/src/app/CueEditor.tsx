@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { initialTools } from '../../../site/shared/cue-tools'
+import { initialTools, repeatedRuns } from '../../../site/shared/cue-tools'
 import { EditTools, editLabel } from '../../../site/shared/EditTools'
 import { EffectFields, effectLabel } from '../../../site/shared/EffectFields'
 import { StyleFields, styleLabels } from '../../../site/shared/StyleFields'
@@ -25,12 +25,14 @@ import { speakerIndex, type SpeakerEdit, type SubtitleDocument } from '../subtit
 import { clearCueStyle, cueOverrides } from '../subtitle-style'
 import {
   changeLines,
+  removeLines,
   splitLine,
   joinLines,
   cueCommand,
   type CueCommand,
   type CueItem,
 } from './cue-edit'
+import { RepeatNotice } from './RepeatNotice'
 import { SpeakerField } from './SpeakerField'
 import { Timecode } from './Timecode'
 
@@ -50,6 +52,7 @@ function CueRow({
   row,
   track,
   showSpeakers,
+  repeated,
   speakerColor,
   changeSpeaker,
   position,
@@ -63,6 +66,7 @@ function CueRow({
   messages,
 }: EditorProps & {
   showSpeakers: boolean
+  repeated: boolean
   speakerColor?: string
   row: Row
   position: number
@@ -83,6 +87,7 @@ function CueRow({
   return (
     <article
       data-number={position}
+      data-repeated={repeated || undefined}
       className="cue"
       onFocusCapture={onSelect}
       aria-current={time >= start && time < end}
@@ -197,11 +202,15 @@ export function CueEditor({
   masterStyle = defaultStyle,
   setMasterStyle,
   editTrack,
+  ignoredRepeats,
+  ignoreRepeat,
   ...props
 }: EditorProps & {
   children: ReactNode
   locale: Locale
   masterStyle?: SubtitleStyle
+  ignoredRepeats: string[]
+  ignoreRepeat: (key: string) => void
   editTrack: (track: EditorProps['track']) => void
   setMasterStyle: (style: SubtitleStyle) => void
 }) {
@@ -232,6 +241,11 @@ export function CueEditor({
       })),
     [orderedRows],
   )
+  const repeats = useMemo(
+    () => repeatedRuns(lines).filter((run) => !ignoredRepeats.includes(run.key)),
+    [lines, ignoredRepeats],
+  )
+  const repeat = repeats[0]
   const speakers = useMemo(() => speakerIndex(orderedRows.map((row) => row.cue)), [orderedRows])
   const speakerColors = useMemo(
     () =>
@@ -554,6 +568,24 @@ export function CueEditor({
           ))}
         </section>
       )}
+      {repeat && (
+        <RepeatNotice
+          messages={messages}
+          run={repeat}
+          text={lines
+            .slice(repeat.index, repeat.index + repeat.period)
+            .map((line) => line.text)
+            .join(' / ')}
+          remaining={repeats.length}
+          disabled={!!track.locked || orderedRows.some((row) => row.item.locked)}
+          onShow={() => go(repeat.index)}
+          onKeepFirst={() => {
+            const end = repeat.index + repeat.length
+            editTrack(removeLines(track, orderedRows.slice(repeat.index + repeat.period, end)))
+          }}
+          onIgnore={() => ignoreRepeat(repeat.key)}
+        />
+      )}
       <div className="cue-grid" data-speakers={hasSpeakers} data-hours={duration >= 3_600_000}>
         <div className="cue-columns" aria-hidden="true">
           <span>#</span>
@@ -570,6 +602,10 @@ export function CueEditor({
               row={row}
               track={track}
               showSpeakers={hasSpeakers}
+              repeated={repeats.some(
+                ({ index, period, length }) =>
+                  row.position > index + period && row.position <= index + length,
+              )}
               speakerColor={speakerColors.get(row.cue.actor?.trim() ?? '')}
               position={row.position}
               onEditing={setEditing}

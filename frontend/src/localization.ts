@@ -68,6 +68,11 @@ export type AppMessages = {
   playPause: string
   find: string
   noMatches: string
+  repeatedLines: string
+  repeatedLinesHelp: string
+  showLines: string
+  keepFirst: string
+  keepAll: string
   manual: string
   mediaTime: string
 
@@ -191,6 +196,11 @@ const messages: Record<Locale, AppMessages> = {
     playPause: 'Play or pause',
     find: 'Find subtitles',
     noMatches: 'No matching subtitles',
+    repeatedLines: 'Repeated lines',
+    repeatedLinesHelp: 'Whisper sometimes gets stuck and repeats a phrase. Keep the first, or keep all if it was really said again.',
+    showLines: 'Show',
+    keepFirst: 'Keep first',
+    keepAll: 'Keep all',
     manual: 'Manual subtitles',
     mediaTime: 'Playback position',
     mainMenu: 'Main menu',
@@ -330,6 +340,11 @@ const messages: Record<Locale, AppMessages> = {
     playPause: 'Abspielen oder pausieren',
     find: 'Untertitel suchen',
     noMatches: 'Keine Treffer',
+    repeatedLines: 'Wiederholte Zeilen',
+    repeatedLinesHelp: 'Whisper bleibt manchmal hängen und wiederholt einen Satz. Behalte den ersten oder alle, falls er wirklich mehrmals vorkommt.',
+    showLines: 'Zeigen',
+    keepFirst: 'Erste behalten',
+    keepAll: 'Alle behalten',
     manual: 'Manuelle Untertitel',
     mediaTime: 'Wiedergabeposition',
     mainMenu: 'Hauptmenü',
@@ -470,6 +485,11 @@ const messages: Record<Locale, AppMessages> = {
     playPause: 'Reproducir o pausar',
     find: 'Buscar subtítulos',
     noMatches: 'Sin resultados',
+    repeatedLines: 'Líneas repetidas',
+    repeatedLinesHelp: 'Whisper a veces se atasca y repite una frase. Conserva la primera o todas si se repiten de verdad.',
+    showLines: 'Mostrar',
+    keepFirst: 'Conservar la primera',
+    keepAll: 'Conservar todas',
     manual: 'Subtítulos manuales',
     mediaTime: 'Posición de reproducción',
     mainMenu: 'Menú principal',
