@@ -37,6 +37,8 @@ The shared style controls, preview rules and ASS conversions live in site/shared
 
 ### Editing a track
 
+The bar above the timeline lists every subtitle track. Click a name to edit that track and the eye to hide it from the preview. Hidden tracks stay in the timeline and can still be exported. While the lock is on, the timeline changes only the track you are editing: the first press on a clip of another track chooses that track. Turn the lock off to move several tracks together.
+
 Use **Edit cues** (scissors in the local editor). Press **Ctrl/⌘ F** to find text, **Ctrl/⌘ H** to open replacement, or **Alt ↑ / ↓** to jump between cues. The previous and next buttons cycle through matching lines when a query is active. The cue number is editable. Search uses literal text and has a case toggle. Replace one cue or all matching cues in the selected track. You can undo the entire operation at once.
 
 Place the playhead inside a cue and set the text cursor where you want the new line to begin. **Split at playhead** uses the nearest word break when the cursor is at an edge. **Merge next** keeps the first cue’s presentation. In the local text box, **Ctrl/⌘ Enter** splits and **Ctrl/⌘ Shift Enter** merges inside the same timeline clip. For a merged line with two speakers, check the speaker label afterwards.
@@ -70,6 +72,8 @@ API clients can submit `model`, `alignment`, `diarize`, optional `speakerCount` 
 The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Use `bun start` for larger models and the full host-native generation workflow.
 
 Online translation uses Helsinki-NLP OPUS-MT models between English, German, French, Spanish and Dutch. Desktop Chrome adds the other languages with its built-in translator. OPUS-MT can invent text for one- or two-word lines, so review those.
+
+While subtitles are generated, the panel lists the steps with their elapsed time. Online, each step also shows how much is done and estimates the time left. Native WhisperX reports only the start and end of its steps, so the local editor shows the current step without a percentage.
 
 **Word alignment** moves every line to its spoken words. Online it is off by default, because the model for English is a download of up to 0.4 GB and the one for another language up to 1.3 GB. It supports every spoken language in the list. After a run, the editor names lines whose words barely match the sound. Whisper may have misheard or invented those. To add a language, add a character-based wav2vec2 ONNX model to `site/public/alignment-worker.js`.
 

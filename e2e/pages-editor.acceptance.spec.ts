@@ -236,6 +236,73 @@ test('unlocks pyannote with a token once, labels speakers and translates through
   expect(stored).not.toContain('hf_valid')
 })
 
+test('hides tracks and protects the ones that are not being edited', async ({ page }) => {
+  await openEditor(page)
+  await chooseMedia(page, video)
+  await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('en')
+  await page.getByRole('combobox', { name: 'Translate to' }).selectOption('de')
+  await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
+  const bar = page.getByRole('group', { name: 'Subtitle tracks' })
+  const edit = (name: string) => bar.getByRole('button', { name: `Edit: ${name}` })
+  const english = clip(page, 'Subtitles — EN')
+  const german = clip(page, 'Translation — DE')
+  await expect(edit('Subtitles — EN')).toHaveAttribute('aria-pressed', 'true')
+  await expect(german).toHaveAttribute('data-locked', 'true')
+  await expect(english).not.toHaveAttribute('data-locked')
+
+  await page.getByRole('button', { name: 'Jump to cue' }).first().click()
+  const shown = page.getByTestId('subtitle-preview-cue')
+  await expect(shown).toHaveCount(2)
+  await bar.getByRole('button', { name: 'Hide: Subtitles — EN' }).click()
+  await expect(shown).toHaveCount(1)
+  await expect(shown).toContainText('en>de')
+  await bar.getByRole('button', { name: 'Show: Subtitles — EN' }).click()
+  await expect(shown).toHaveCount(2)
+
+  // The first press on a protected clip only chooses its track.
+  const before = await german.boundingBox()
+  await german.click()
+  await expect(edit('Translation — DE')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('textbox', { name: /Subtitle text/ }).first()).toHaveValue(/en>de/)
+  await expect(english).toHaveAttribute('data-locked', 'true')
+  expect((await german.boundingBox())!.x).toBe(before!.x)
+
+  // Deleting everything selected leaves the other track alone, and undo leaves no lock behind.
+  await page.locator('[data-slot="timeline-editor"]').focus()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Delete')
+  await expect(german).toHaveCount(0)
+  await expect(english).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect(german).toBeVisible()
+  await bar.getByRole('button', { name: 'Edit one track at a time' }).click()
+  await expect(english).not.toHaveAttribute('data-locked')
+  await expect(german).not.toHaveAttribute('data-locked')
+})
+
+test('shows which step is running and how far it is', async ({ page }) => {
+  await openEditor(page)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('https://huggingface.co/**/vocab.json', async (route) => {
+    await held
+    await route.fulfill({ json: alignmentVocabulary })
+  })
+  await chooseMedia(page, video)
+  await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('en')
+  await page.getByRole('checkbox', { name: 'Word alignment' }).check()
+  await page.getByRole('checkbox', { name: 'Identify speakers' }).check()
+  await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
+  const steps = page.locator('.generation-progress li')
+  await expect(steps).toHaveText([/Transcribing/, /Aligning/, /Identifying speakers/])
+  await expect(steps.nth(0)).toHaveAttribute('data-state', 'done')
+  await expect(steps.nth(1)).toHaveAttribute('data-state', 'active')
+  await expect(steps.nth(2)).toHaveAttribute('data-state', 'waiting')
+  await expect(page.getByRole('progressbar', { name: 'Aligning' })).toBeVisible()
+  release()
+  await expect(clip(page, 'Subtitles — EN · SPEAKER_00')).toBeVisible()
+})
+
 test('aligns lines to their words and finds speakers without a token', async ({ page }) => {
   await openEditor(page)
   await chooseMedia(page, video)

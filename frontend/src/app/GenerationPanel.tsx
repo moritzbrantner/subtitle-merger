@@ -1,9 +1,11 @@
-import { LoaderCircle, Sparkles, X } from 'lucide-react'
+import { Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import type { GenerationSettings, GenerationPreflight } from '../generation/client'
+import type { GenerationProgress as Progress } from '../generation/progress'
 import { formatLanguageName, type AppMessages, type Locale } from '../localization'
 import { platform } from '../platform'
+import { GenerationProgress } from './GenerationProgress'
 import { SpeakerAccess } from './SpeakerAccess'
 
 const languageOptions = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'] as const
@@ -15,6 +17,7 @@ type GenerationPanelProps = {
   onChange: (settings: GenerationSettings) => void
   isGenerating: boolean
   generationMessage?: string
+  progress?: Progress
   onCancel: () => void
   onGenerate: () => void
 }
@@ -26,6 +29,7 @@ export function GenerationPanel({
   onChange,
   isGenerating,
   generationMessage,
+  progress,
   onGenerate,
   onCancel,
 }: GenerationPanelProps) {
@@ -74,6 +78,18 @@ export function GenerationPanel({
     )
     return () => controller.abort()
   }, [messages])
+
+  if (isGenerating && progress) {
+    return (
+      <section className="generation-panel" aria-labelledby="generation-heading">
+        <h2 id="generation-heading">{messages.generationRunning}</h2>
+        <GenerationProgress messages={messages} progress={progress} />
+        <button className="secondary" onClick={onCancel}>
+          {messages.cancel}
+        </button>
+      </section>
+    )
+  }
 
   return (
     <section className="generation-panel" aria-labelledby="generation-heading">
@@ -243,14 +259,9 @@ export function GenerationPanel({
         disabled={isGenerating || !!unavailable || (needsAccess && !unlocked)}
         onClick={onGenerate}
       >
-        {isGenerating ? <LoaderCircle className="spin" /> : <Sparkles />}
-        {isGenerating ? messages.generationRunning : messages.generateSubtitles}
+        <Sparkles />
+        {messages.generateSubtitles}
       </button>
-      {isGenerating && (
-        <button className="secondary" onClick={onCancel}>
-          {messages.cancel}
-        </button>
-      )}
       {(generationMessage || readinessError || unavailable) && (
         <p className="generation-status" role="status">
           {generationMessage || readinessError || unavailable}

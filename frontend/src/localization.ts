@@ -23,6 +23,13 @@ export type AppMessages = {
   transcriptionSettings: string
   model: string
   wordAlignment: string
+  timeLeft: string
+  tracks: string
+  editTrack: string
+  hideTrack: string
+  showTrack: string
+  singleTrack: string
+  singleTrackHint: string
   alignmentHint: string
   speakerModel: string
   openSpeakerModel: string
@@ -155,6 +162,13 @@ const messages: Record<Locale, AppMessages> = {
     transcriptionSettings: 'Transcription settings',
     model: 'Model',
     wordAlignment: 'Word alignment',
+    timeLeft: 'left',
+    tracks: 'Subtitle tracks',
+    editTrack: 'Edit',
+    hideTrack: 'Hide',
+    showTrack: 'Show',
+    singleTrack: 'Edit one track at a time',
+    singleTrackHint: 'Edit one track at a time. The other tracks are protected in the timeline.',
     alignmentHint: 'Moves each line to its spoken words. The first use downloads up to',
     speakerModel: 'Speaker model',
     openSpeakerModel: 'Works right away. The first use downloads about 33 MB.',
@@ -304,6 +318,13 @@ const messages: Record<Locale, AppMessages> = {
     transcriptionSettings: 'Transkription',
     model: 'Modell',
     wordAlignment: 'Wortausrichtung',
+    timeLeft: 'übrig',
+    tracks: 'Untertitelspuren',
+    editTrack: 'Bearbeiten',
+    hideTrack: 'Ausblenden',
+    showTrack: 'Einblenden',
+    singleTrack: 'Nur eine Spur bearbeiten',
+    singleTrackHint: 'Nur eine Spur bearbeiten. Die anderen sind in der Zeitleiste geschützt.',
     alignmentHint: 'Setzt jede Zeile genau auf ihre Wörter. Der erste Einsatz lädt bis zu',
     speakerModel: 'Sprechermodell',
     openSpeakerModel: 'Sofort nutzbar. Der erste Einsatz lädt etwa 33 MB.',
@@ -456,6 +477,13 @@ const messages: Record<Locale, AppMessages> = {
     transcriptionSettings: 'Ajustes de transcripción',
     model: 'Modelo',
     wordAlignment: 'Alineación de palabras',
+    timeLeft: 'restantes',
+    tracks: 'Pistas de subtítulos',
+    editTrack: 'Editar',
+    hideTrack: 'Ocultar',
+    showTrack: 'Mostrar',
+    singleTrack: 'Editar una sola pista',
+    singleTrackHint: 'Editar una sola pista. Las demás quedan protegidas en la línea de tiempo.',
     alignmentHint: 'Ajusta cada línea a sus palabras. El primer uso descarga hasta',
     speakerModel: 'Modelo de hablantes',
     openSpeakerModel: 'Listo para usar. El primer uso descarga unos 33 MB.',

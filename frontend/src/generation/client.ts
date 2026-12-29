@@ -30,6 +30,7 @@ export type GenerationSettings = {
 
 export type StartSubtitleGenerationOptions = Partial<GenerationSettings> & {
   video: GenerationVideo
+  durationMs?: number
   signal?: AbortSignal
 }
 

@@ -1253,3 +1253,98 @@
   color: var(--text);
   background: var(--surface);
 }
+.generation-progress {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.generation-progress li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 8px;
+}
+.generation-progress [data-state='waiting'] {
+  color: var(--quiet);
+}
+.generation-progress [data-state='active'] > span {
+  font-weight: 600;
+}
+.generation-progress time,
+.generation-progress small {
+  color: var(--quiet);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.generation-progress small,
+.generation-progress [role='progressbar'] {
+  grid-column: 2 / -1;
+}
+.generation-progress [role='progressbar'] {
+  height: 6px;
+  overflow: hidden;
+  background: var(--app-bg);
+  border: 1px solid var(--line);
+}
+.generation-progress [role='progressbar'] > span {
+  display: block;
+  height: 100%;
+  background: var(--brand-fill);
+  transition: width 0.3s;
+}
+.generation-progress [role='progressbar']:not([aria-valuenow]) > span {
+  width: 30%;
+  animation: indeterminate 1.4s ease-in-out infinite alternate;
+}
+@keyframes indeterminate {
+  to {
+    margin-left: 70%;
+  }
+}
+.track-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  max-width: 70%;
+  margin-right: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.track-bar > span {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--line);
+}
+.track-bar button {
+  display: flex;
+  align-items: center;
+}
+.track-bar .track-name {
+  padding-inline: 8px;
+  max-width: 200px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.track-bar [aria-pressed='true'] {
+  color: var(--brand);
+  background: var(--tint);
+}
+.track-bar [data-hidden] .track-name {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.track-bar ~ .generation-result {
+  flex: 1 1 0;
+}
+@media (max-width: 850px) {
+  .track-bar {
+    max-width: 100%;
+  }
+  .track-bar ~ .generation-result {
+    flex-basis: 100%;
+  }
+}
