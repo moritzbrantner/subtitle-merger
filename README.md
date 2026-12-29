@@ -43,6 +43,8 @@ Place the playhead inside a cue and set the text cursor where you want the new l
 
 **Shift track** changes every source time on that track by a signed number of milliseconds. In the browser version the separate preview offset still applies on top. **Fix overlaps** trims each earlier line to the next distinct start. Review that count before applying it to intentional overlaps. Both commands affect the entire selected track, even with a search active. Browser document edits require a subtitle source and saved drafts.
 
+Whisper can get stuck and repeat itself. The subtitle editor marks wording that comes back at least three times in a row, including loops of up to four lines, in generated and imported tracks. **Keep first** removes the later copies in one undoable step. **Keep all** hides the mark for real repetition such as a chorus. Each track is checked separately. Repetition inside a single line is not detected, and the merge tool does not show this notice. The detection lives in `repeatedRuns` in `site/shared/cue-tools.ts`.
+
 ### Cue effects
 
 Open **Cue effects** (ƒx) and scrub the selected cue to check its timing. Fades and motion times use milliseconds from the cue start. Movement uses X and Y percentages of the picture. **Karaoke** highlights a segment at its start with **Step**, or paints the segment progressively with **Sweep**. Set the pending color and edit individual durations in 10 ms increments. **Fit words** redistributes the cue duration across whitespace-separated words. Check the duration total after retiming or splitting. Existing ASS syllables keep their boundaries while the text stays unchanged.

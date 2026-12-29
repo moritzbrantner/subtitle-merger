@@ -583,6 +583,38 @@
   flex: 1;
   color: var(--text);
 }
+.repeat-notice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 3px 6px 3px 8px;
+  border-bottom: 1px solid var(--line);
+  box-shadow: inset 2px 0 var(--warning-text);
+  font-size: 12px;
+}
+.repeat-notice p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.repeat-notice strong {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+.repeat-notice small {
+  color: var(--quiet);
+}
+.repeat-notice button {
+  flex: none;
+  padding-inline: 6px;
+}
+.cue[data-repeated] {
+  box-shadow: inset 2px 0 var(--warning-text);
+}
 .cue-grid {
   --voice-width: 0px;
   --time-width: 82px;

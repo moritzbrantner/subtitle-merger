@@ -75,3 +75,41 @@ export function splitPoint(text: string, caret: number | undefined, fraction: nu
   }
   return nearest
 }
+
+export type RepeatedRun = {
+  /** Index of the first line in the run. */
+  index: number
+  /** Lines in the run, including the first occurrence. */
+  length: number
+  /** Lines in one occurrence: 1 for A A A, 2 for A B A B A B. */
+  period: number
+  /** The repeated wording. Identifies the run while its position changes. */
+  key: string
+}
+
+const minOccurrences = 3
+const maxPeriod = 4
+
+/** Finds wording that comes back at least three times in a row, as in speech model loops. */
+export function repeatedRuns(lines: { text: string }[]) {
+  const words = lines.map(({ text }) =>
+    text
+      .replace(/\{\\[^}]*\}|<[^>]+>|\\[Nnh]/g, ' ')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+      .trim(),
+  )
+  const runs: RepeatedRun[] = []
+  for (let index = 0; index < words.length; index++) {
+    for (let period = 1; period <= maxPeriod; period++) {
+      let end = index
+      while (words[end] && (end < index + period || words[end] === words[end - period])) end++
+      const length = end - index
+      if (length < period * minOccurrences) continue
+      runs.push({ index, length, period, key: words.slice(index, index + period).join('\n') })
+      index = end - 1
+      break
+    }
+  }
+  return runs
+}

@@ -149,3 +149,8 @@ export function joinLines(track: Track, first: CueRowRef, second?: CueRowRef) {
     ]),
   )
 }
+
+export function removeLines(track: Track, rows: CueRowRef[]) {
+  if (!rows.length || track.locked || rows.some((row) => row.item.locked)) return track
+  return rewriteCues(track, new Map(rows.map((row) => [address(row), []])))
+}

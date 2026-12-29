@@ -230,6 +230,39 @@ test('opens subtitles stored inside a video and imports separate files', async (
   await expect(page.locator('[data-slot="timeline-editor-clip"]')).toHaveCount(3)
 })
 
+test('offers to clean up repeated lines and can undo it', async ({ page }) => {
+  await openEditor(page)
+  await chooseMedia(page, video)
+  await expect(clip(page, 'acceptance-video.mp4')).toBeVisible()
+  const looping = ['Hello.', 'I am stuck.', 'I am stuck.', 'i am stuck', 'I am stuck!', 'Bye.']
+    .map((text, i) => `${i + 1}\n00:00:00,${i + 1}00 --> 00:00:00,${i + 1}90\n${text}\n`)
+    .join('\n')
+  await page.locator('input[type="file"][aria-label="Import subtitles"]').setInputFiles({
+    name: 'loop.srt',
+    mimeType: 'application/x-subrip',
+    buffer: Buffer.from(looping),
+  })
+  const texts = page.getByRole('textbox', { name: /Subtitle text/ })
+  const notice = page.getByRole('region', { name: 'Repeated lines' })
+  await expect(notice).toContainText('Repeated lines 2–5 “I am stuck.”')
+  await expect(page.locator('.cue[data-repeated]')).toHaveCount(3)
+  await notice.getByRole('button', { name: 'Show' }).click()
+  await expect(page.locator('.cue[aria-current="true"]')).toHaveAttribute('data-number', '2')
+
+  await notice.getByRole('button', { name: 'Keep first' }).click()
+  await expect(texts).toHaveCount(3)
+  await expect(texts.nth(1)).toHaveValue('I am stuck.')
+  await expect(texts.nth(2)).toHaveValue('Bye.')
+  await expect(notice).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect(texts).toHaveCount(6)
+
+  await notice.getByRole('button', { name: 'Keep all' }).click()
+  await expect(notice).toHaveCount(0)
+  await expect(page.locator('.cue[data-repeated]')).toHaveCount(0)
+  await expect(texts).toHaveCount(6)
+})
+
 test('keeps the merge tool available beside the editor', async ({ page }) => {
   await openEditor(page)
   // On a slow connection the prerendered page is visible before its scripts can handle a click.

@@ -1,4 +1,5 @@
 import { Captions, FilePlus2, FileUp, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 
 import type { useSubtitleGeneration } from '../generation/useSubtitleGeneration'
 import type { AppMessages, Locale } from '../localization'
@@ -32,6 +33,8 @@ export function SubtitlePanel({
 }: Props) {
   const { document, tracks, activeTrack: track } = editor
   const time = document.currentTimeMs ?? 0
+  // Kept here because the cue editor starts over for every track.
+  const [ignoredRepeats, setIgnoredRepeats] = useState<string[]>([])
 
   function createTrack() {
     editor.appendAssets(duration, [
@@ -101,6 +104,8 @@ export function SubtitlePanel({
           masterStyle={document.masterStyle}
           setMasterStyle={editor.setMasterStyle}
           track={track}
+          ignoredRepeats={ignoredRepeats}
+          ignoreRepeat={(key) => setIgnoredRepeats((current) => [...current, key])}
           messages={messages}
           duration={document.durationMs ?? duration}
           time={time}
