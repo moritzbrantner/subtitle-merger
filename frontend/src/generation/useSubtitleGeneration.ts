@@ -30,6 +30,13 @@ type SubtitleGenerationCallbacks = {
 
 const defaultDependencies: SubtitleGenerationDependencies = platform.generation
 
+function phaseMessage(
+  messages: AppMessages,
+  { phase, percent }: Pick<SubtitleJobProgress, 'phase' | 'percent'>,
+) {
+  return `${messages.jobPhases[phase]}…${percent === undefined ? '' : ` ${Math.floor(percent)}%`}`
+}
+
 export function createSubtitleGenerationController(
   dependencies: SubtitleGenerationDependencies = defaultDependencies,
 ) {
@@ -81,9 +88,9 @@ export function createSubtitleGenerationController(
       callbacks.onMessage(
         isTerminalJob(job) && job.message
           ? job.message
-          : `${messages.jobPhases[job.phase]}…`,
+          : phaseMessage(messages, job),
       )
-      if (!isTerminalJob(job)) { callbacks.onProgress?.({ phase: job.phase }) }
+      if (!isTerminalJob(job)) { callbacks.onProgress?.(job) }
       if (isTerminalJob(job)) {
         finished = true
         activeJob = null
@@ -96,11 +103,8 @@ export function createSubtitleGenerationController(
     const applyUpdate = (update: SubtitleJobUpdate) => {
       if (!isCurrentAttempt() || finished) { return }
       if (update.kind === 'progress') {
-        const { phase, percent } = update.progress
-        callbacks.onProgress?.({ phase, percent })
-        callbacks.onMessage(
-          `${messages.jobPhases[phase]}…${percent === undefined ? '' : ` ${Math.floor(percent)}%`}`,
-        )
+        callbacks.onProgress?.(update.progress)
+        callbacks.onMessage(phaseMessage(messages, update.progress))
       } else {
         applyJob(update.job)
       }

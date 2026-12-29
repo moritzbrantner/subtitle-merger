@@ -21,6 +21,10 @@ it('estimates the time left from measured progress of the same activity', () => 
   expect(millisecondsLeft(progress, 1000)).toBeUndefined()
   progress = advanceProgress(progress, { phase: 'transcribing', percent: 25 }, 11_000)
   expect(millisecondsLeft(progress, 11_000)).toBe(30_000)
+  // Without news the time counts down instead of growing.
+  progress = advanceProgress(progress, { phase: 'transcribing', percent: 25 }, 15_000)
+  expect(millisecondsLeft(progress, 16_000)).toBe(25_000)
+  expect(millisecondsLeft(progress, 42_000)).toBeUndefined()
   progress = advanceProgress(progress, { phase: 'loadingModels' }, 12_000)
   expect(millisecondsLeft(progress, 12_000)).toBeUndefined()
 })

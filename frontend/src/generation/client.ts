@@ -136,6 +136,7 @@ export function parseSubtitleJob(value: unknown): SubtitleJob {
     state: readJobState(value),
     phase: readJobPhase(value),
     progress: readNumber(value, 'progress'),
+    percent: value.percent === undefined ? undefined : readNumber(value, 'percent'),
     message: readString(value, 'message'),
     sourceTrack: parseTrack(value.sourceTrack),
     translationTrack: parseTrack(value.translationTrack),
