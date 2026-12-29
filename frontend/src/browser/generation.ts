@@ -55,7 +55,7 @@ const workPhases: Record<string, SubtitleJobPhase> = {
 }
 
 /** Turns one worker's per-file and per-step reports into a phase with a percentage. */
-export function createProgressReader() {
+export function createProgressReader(durationSeconds = 0) {
   const downloads = new Map<string, { loaded: number; total: number }>()
   let working = false
   return ({ stage = '', detail }: BrowserTranscriptionProgress): SubtitleJobProgress | undefined => {
@@ -63,7 +63,11 @@ export function createProgressReader() {
     const phase = workPhases[stage]
     if (phase) {
       working = true
-      const percent = typeof info.percent === 'number' ? info.percent : undefined
+      let percent = typeof info.percent === 'number' ? info.percent : undefined
+      // Whisper reports where each window starts, so everything before it is done.
+      if (typeof info.windowStartSeconds === 'number' && durationSeconds > 0) {
+        percent = Math.min(100, (info.windowStartSeconds / durationSeconds) * 100)
+      }
       return { state: 'running', phase, percent }
     }
     // Runtimes report decoding and an already loaded model again for every window or batch.
@@ -124,11 +128,14 @@ export const startSubtitleGeneration: typeof StartJob = async (options) => {
     job.latest = update
     job.listener?.(update)
   }
-  const reportStage = () => {
-    const read = createProgressReader()
+  const reportStage = (overall = (percent: number) => percent) => {
+    const read = createProgressReader((options.durationMs ?? 0) / 1000)
     return (progress: BrowserTranscriptionProgress) => {
       const next = read(progress)
-      if (next) publish({ kind: 'progress', progress: next })
+      if (!next) return
+      const working = next.percent !== undefined && !next.phase.endsWith('Models')
+      const percent = working ? overall(next.percent!) : next.percent
+      publish({ kind: 'progress', progress: { ...next, percent } })
     }
   }
 
@@ -180,12 +187,12 @@ export const startSubtitleGeneration: typeof StartJob = async (options) => {
       }
     }
     const tracks: GeneratedTrack[] = []
-    for (const { target, pivoted, translate } of translations) {
+    for (const [position, { target, pivoted, translate }] of translations.entries()) {
       publish({ kind: 'progress', progress: { state: 'running', phase: 'translating' } })
       try {
         const texts = await translate(
           cues.map((cue) => cue.text),
-          reportStage(),
+          reportStage((percent) => (position * 100 + percent) / translations.length),
           signal,
         )
         tracks.push({

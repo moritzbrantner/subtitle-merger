@@ -9,7 +9,7 @@ import {
   type TimelineEditorViewport,
   type TimelineWorkbenchTransportState,
 } from '@moritzbrantner/timeline-editor'
-import { useCallback, useMemo, useReducer, useEffect } from 'react'
+import { useCallback, useMemo, useReducer, useEffect, useState } from 'react'
 
 import { historyShortcut, type HistoryDirection } from '../../../site/shared/editor-shortcuts'
 import { defaultStyle, type SubtitleStyle } from '../../../site/shared/subtitle-style'
@@ -27,12 +27,22 @@ import {
   type TimelineItemData,
 } from '../subtitle-session'
 import type { CueCommand } from './cue-edit'
+import {
+  chooseActiveTrack,
+  isTextTrack,
+  lockOtherTracks,
+  selectionWithin,
+  unlockOtherTracks,
+} from './track-focus'
 
 type EditorHistory = TimelineEditorHistory<Record<string, unknown>, TimelineItemData>
 
 type SubtitleEditorSessionState = {
   document: SubtitleDocument
   selection: TimelineEditorSelection
+  activeTrackId?: string
+  /** The timeline changes only the active subtitle track. */
+  singleTrack: boolean
   viewport: TimelineEditorViewport
   clipboard: TimelineEditorClipboard<TimelineItemData> | undefined
   history: EditorHistory
@@ -56,6 +66,7 @@ type SubtitleEditorSessionAction =
   | { type: 'restore'; direction: HistoryDirection }
   | { type: 'set-current-time'; currentTimeMs: number }
   | { type: 'document-changed'; document: SubtitleDocument }
+  | { type: 'toggle-single-track' }
   | { type: 'selection-changed'; selection: TimelineEditorSelection }
   | { type: 'viewport-changed'; viewport: TimelineEditorViewport }
   | {
@@ -86,6 +97,7 @@ export function createSubtitleEditorSessionInitialState(): SubtitleEditorSession
   return {
     document: createEmptySubtitleDocument(),
     selection: { itemIds: [], trackIds: [] },
+    singleTrack: true,
     viewport: { pixelsPerSecond: 80 },
     clipboard: undefined,
     history: createEditorHistory(),
@@ -131,7 +143,29 @@ function restoreDocument(current: SubtitleDocument, incoming: SubtitleDocument) 
   return next
 }
 
+function withoutFocusLocks(state: SubtitleEditorSessionState, history: EditorHistory) {
+  if (!state.singleTrack) return history
+  const unlock = (document: SubtitleDocument) =>
+    unlockOtherTracks(document, state.document, state.activeTrackId)
+  const clean = (stack: EditorHistory['undoStack']) =>
+    stack.map((entry) => ({ ...entry, before: unlock(entry.before), after: unlock(entry.after) }))
+  return {
+    ...history,
+    undoStack: clean(history.undoStack),
+    redoStack: clean(history.redoStack),
+  } as EditorHistory
+}
+
 export function reduceSubtitleEditorSession(
+  state: SubtitleEditorSessionState,
+  action: SubtitleEditorSessionAction,
+): SubtitleEditorSessionState {
+  const next = reduceSession(state, action)
+  const activeTrackId = chooseActiveTrack(next.document, next.selection, state.activeTrackId)
+  return activeTrackId === next.activeTrackId ? next : { ...next, activeTrackId }
+}
+
+function reduceSession(
   state: SubtitleEditorSessionState,
   action: SubtitleEditorSessionAction,
 ): SubtitleEditorSessionState {
@@ -241,7 +275,17 @@ export function reduceSubtitleEditorSession(
         transportState: { ...state.transportState, status: 'paused' },
       }
     case 'document-changed':
-      return { ...state, document: restoreDocument(state.document, action.document) }
+      return {
+        ...state,
+        document: restoreDocument(
+          state.document,
+          state.singleTrack
+            ? unlockOtherTracks(action.document, state.document, state.activeTrackId)
+            : action.document,
+        ),
+      }
+    case 'toggle-single-track':
+      return { ...state, singleTrack: !state.singleTrack }
     case 'selection-changed':
       return { ...state, selection: action.selection }
     case 'viewport-changed':
@@ -249,7 +293,11 @@ export function reduceSubtitleEditorSession(
     case 'clipboard-changed':
       return { ...state, clipboard: action.clipboard }
     case 'history-changed':
-      return { ...state, history: boundedHistory(action.history), typingGroup: undefined }
+      return {
+        ...state,
+        history: boundedHistory(withoutFocusLocks(state, action.history)),
+        typingGroup: undefined,
+      }
     case 'transport-changed':
       return { ...state, transportState: action.transportState }
   }
@@ -335,17 +383,39 @@ export function useSubtitleEditorSession() {
   )
 
   const tracks = useMemo(
-    () =>
-      state.document.tracks.filter((track) =>
-        track.items.some((item) => item.data?.mediaType === 'text'),
-      ),
+    () => state.document.tracks.filter(isTextTrack),
     [state.document.tracks],
   )
-  const activeTrack = tracks.find((track) => state.selection.trackIds?.includes(track.id)) ?? tracks[0]
+  const activeTrack = tracks.find((track) => track.id === state.activeTrackId)
+  const [hiddenTrackIds, setHiddenTrackIds] = useState<string[]>([])
+  const { document, selection, activeTrackId, singleTrack } = state
+  const timelineDocument = useMemo(
+    () => (singleTrack ? lockOtherTracks(document, activeTrackId) : document),
+    [document, activeTrackId, singleTrack],
+  )
+  const timelineSelection = useMemo(
+    () => (singleTrack ? selectionWithin(document, selection, activeTrackId) : selection),
+    [document, selection, activeTrackId, singleTrack],
+  )
   return {
     ...state,
     tracks,
     activeTrack,
+    hiddenTrackIds,
+    timelineDocument,
+    timelineSelection,
+    toggleSingleTrack: () => dispatch({ type: 'toggle-single-track' }),
+    toggleTrack: (id: string) =>
+      setHiddenTrackIds((ids) => (ids.includes(id) ? ids.filter((entry) => entry !== id) : [...ids, id])),
+    selectTrack: (id: string) => {
+      const itemIds = tracks.find((track) => track.id === id)?.items.map((item) => item.id)
+      if (itemIds) {
+        dispatch({
+          type: 'selection-changed',
+          selection: { trackIds: [id], itemIds, anchorItemId: itemIds[0] },
+        })
+      }
+    },
     edit,
     setMasterStyle: (style: SubtitleStyle) => dispatch({ type: 'master-style', style }),
     editTrack: (track: SubtitleDocument['tracks'][number]) => dispatch({ type: 'edit-track', track }),

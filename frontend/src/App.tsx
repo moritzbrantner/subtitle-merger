@@ -14,6 +14,7 @@ import { ImportMedia } from './app/ImportMedia'
 import { ReferenceVideoPreview } from './app/ReferenceVideoPreview'
 import { StatusMessages } from './app/StatusMessages'
 import { SubtitlePanel } from './app/SubtitlePanel'
+import { TrackBar } from './app/TrackBar'
 import { useReferenceVideoLoader } from './app/useReferenceVideoLoader'
 import { useSubtitleEditorSession } from './app/useSubtitleEditorSession'
 import { Workspace } from './app/Workspace'
@@ -292,6 +293,7 @@ function App() {
             <ReferenceVideoPreview
               key={video.mediaUrl}
               activeTrackId={editorSession.activeTrack?.id}
+              hiddenTrackIds={editorSession.hiddenTrackIds}
               referenceVideo={video}
               document={document}
               currentTimeMs={document.currentTimeMs ?? 0}
@@ -320,9 +322,29 @@ function App() {
               ref={editorWorkbenchRef}
               className="editor-workbench"
               aria-label={messages.timelineLabel}
+              onPointerDownCapture={(event) => {
+                // Locked clips ignore the pointer, so the first press on one picks its track.
+                const clip =
+                  event.button === 0 &&
+                  event.target instanceof Element &&
+                  event.target.closest('[data-slot="timeline-editor-clip"][data-locked]')
+                const id = clip && clip.closest('[data-track-id]')?.getAttribute('data-track-id')
+                if (id) editorSession.selectTrack(id)
+              }}
             >
+              {editorSession.hiddenTrackIds.length > 0 && (
+                <style>
+                  {editorSession.hiddenTrackIds
+                    .map((id) => `.editor-workbench [data-track-id="${CSS.escape(id)}"]{opacity:.45}`)
+                    .join('')}
+                </style>
+              )}
               <div className="timeline-strip">
-                <span>{messages.timelineLabel}</span>
+                {editorSession.tracks.length ? (
+                  <TrackBar messages={messages} editor={editorSession} />
+                ) : (
+                  <span>{messages.timelineLabel}</span>
+                )}
                 {!generatingView && generation.generationMessage && (
                   <div role="status" className="generation-result" title={generation.generationMessage}>
                     {generation.generationMessage}
@@ -364,8 +386,8 @@ function App() {
                 style={{ minHeight: 0 }}
                 frameRate={video.frameRate}
                 snapMs={10}
-                document={document}
-                selection={selection}
+                document={editorSession.timelineDocument}
+                selection={editorSession.timelineSelection}
                 viewport={{ ...viewport, pixelsPerSecond: zoom }}
                 minPixelsPerSecond={minPixelsPerSecond}
                 clipboard={clipboard}

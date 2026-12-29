@@ -179,7 +179,8 @@ test('opens, generates, edits and exports subtitles through the application shel
 
   await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
   await expect(page.locator('.generation-panel').getByRole('status')).toContainText('Downloading required models')
-  await expect(page.getByRole('button', { name: 'Subtitle generation is running…' })).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Subtitle generation is running…' })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: 'Transcribing' })).toBeVisible()
   finishGeneration = true
 
   const subtitleClip = page

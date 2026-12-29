@@ -12,7 +12,8 @@ import {
   type StartSubtitleGenerationOptions,
   type SubtitleJobSubscription,
 } from './client'
-import type { GeneratedTrack, SubtitleJob, SubtitleJobUpdate } from './types'
+import { advanceProgress, planProgress, type GenerationProgress } from './progress'
+import type { GeneratedTrack, SubtitleJob, SubtitleJobProgress, SubtitleJobUpdate } from './types'
 
 type SubtitleGenerationDependencies = {
   startSubtitleGeneration: typeof startSubtitleGeneration
@@ -23,6 +24,7 @@ type SubtitleGenerationDependencies = {
 type SubtitleGenerationCallbacks = {
   onGeneratingChange: (isGenerating: boolean) => void
   onMessage: (message: string) => void
+  onProgress?: (progress: Pick<SubtitleJobProgress, 'phase' | 'percent'>) => void
   onCompleted: (job: SubtitleJob) => void
 }
 
@@ -81,6 +83,7 @@ export function createSubtitleGenerationController(
           ? job.message
           : `${messages.jobPhases[job.phase]}…`,
       )
+      if (!isTerminalJob(job)) { callbacks.onProgress?.({ phase: job.phase }) }
       if (isTerminalJob(job)) {
         finished = true
         activeJob = null
@@ -94,6 +97,7 @@ export function createSubtitleGenerationController(
       if (!isCurrentAttempt() || finished) { return }
       if (update.kind === 'progress') {
         const { phase, percent } = update.progress
+        callbacks.onProgress?.({ phase, percent })
         callbacks.onMessage(
           `${messages.jobPhases[phase]}…${percent === undefined ? '' : ` ${Math.floor(percent)}%`}`,
         )
@@ -191,6 +195,7 @@ type GenerationStatus = {
   videoId?: string
   isGenerating: boolean
   message?: string
+  progress?: GenerationProgress
 }
 
 export function useSubtitleGeneration({
@@ -219,12 +224,21 @@ export function useSubtitleGeneration({
   const generate = useCallback(async () => {
     if (!video || referenceVideoDurationMs === undefined) { return }
     const videoId = video.id
+    setStatus({ videoId, isGenerating: true, progress: planProgress(settings) })
     await controller.generate(
-      { video, ...settings },
+      { video, ...settings, durationMs: referenceVideoDurationMs },
       messages,
       {
         onGeneratingChange: (isGenerating) => {
           setStatus((current) => ({ ...current, videoId, isGenerating }))
+        },
+        onProgress: (report) => {
+          const now = Date.now()
+          setStatus((current) =>
+            current.progress
+              ? { ...current, progress: advanceProgress(current.progress, report, now) }
+              : current,
+          )
         },
         onMessage: (message) => {
           setStatus((current) => ({ ...current, videoId, message }))
@@ -250,6 +264,7 @@ export function useSubtitleGeneration({
     settings, setSettings, generate,
     isGenerating: isCurrentVideo ? status.isGenerating : false,
     generationMessage: isCurrentVideo ? status.message : undefined,
+    progress: isCurrentVideo ? status.progress : undefined,
     cancel: () => {
       controller.cancel()
       setStatus({ videoId: video?.id, isGenerating: false, message: messages.jobPhases.cancelled })

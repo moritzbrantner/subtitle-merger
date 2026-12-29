@@ -79,6 +79,7 @@ export function SubtitlePanel({
                 onChange={generation.setSettings}
                 isGenerating={generation.isGenerating}
                 generationMessage={generation.generationMessage}
+                progress={generation.progress}
                 onCancel={generation.cancel}
                 onGenerate={() => void generation.generate()}
               />
@@ -119,15 +120,7 @@ export function SubtitlePanel({
             <select
               aria-label={messages.track}
               value={track.id}
-              onChange={(event) => {
-                const selected = tracks.find((entry) => entry.id === event.target.value)
-                if (selected) {
-                  editor.workbench.onSelectionChange({
-                    trackIds: [selected.id],
-                    itemIds: selected.items.map((item) => item.id),
-                  })
-                }
-              }}
+              onChange={(event) => editor.selectTrack(event.target.value)}
             >
               {tracks.map((entry) => (
                 <option value={entry.id} key={entry.id}>
