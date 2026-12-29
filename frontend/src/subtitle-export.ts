@@ -179,15 +179,22 @@ export function listEditableSubtitleTracks(
   })
 }
 
+/** Media players load subtitles named after the video, with the language before the extension. */
+export function subtitleFileStem(mediaStem: string, language?: string) {
+  const known = language && language !== 'und'
+  return known ? `${mediaStem}.${safeFilenamePart(language)}` : mediaStem
+}
+
 export function exportSubtitleTrack(
   document: SubtitleDocument,
   trackId: string,
   format: SubtitleExportFormat,
+  fileStem?: string,
 ): SubtitleExport {
   const track = subtitleData(document, trackId)
   const languageSuffix = track.language ? `-${safeFilenamePart(track.language)}` : ''
   const label = safeFilenamePart(track.label)
-  const stem = label.endsWith(languageSuffix) ? label : label + languageSuffix
+  const stem = fileStem || (label.endsWith(languageSuffix) ? label : label + languageSuffix)
 
   switch (format) {
     case 'ass':

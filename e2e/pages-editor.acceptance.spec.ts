@@ -71,6 +71,30 @@ export const createBrowserCommunityDiarizationAdapter = () => ({
 });
 `
 
+// Replaces the alignment and token-free speaker models. The CTC alignment, clustering, trimming
+// and speaker assignment stay real. Speech is only "recognized" in the second half of each line.
+const transformersStub = `
+export class Tensor {
+  constructor(type, data, dims) { Object.assign(this, { type, data, dims }); }
+  to() { return this; }
+}
+const model = (run, config = {}) => ({ from_pretrained: async () => Object.assign(run, { config }) });
+export const AutoModelForCTC = model(async ({ input_values }) => {
+  const frames = Math.floor(input_values.data.length / 320);
+  const data = new Float32Array(frames * 3);
+  for (let i = 0; i < frames; i++) data[i * 3 + (i < frames / 2 ? 0 : 2)] = 20;
+  return { logits: new Tensor("float32", data, [1, frames, 3]) };
+}, { vocab_size: 3, pad_token_id: 0 });
+export const AutoModelForAudioFrameClassification = model(async () => {
+  const data = new Float32Array(589 * 7);
+  for (let i = 0; i < 589; i++) data[i * 7 + 2] = 1;
+  return { logits: new Tensor("float32", data, [1, 589, 7]) };
+});
+export const AutoModel = model(async () => ({ last_hidden_state: { data: new Float32Array(256).fill(1) } }));
+export const AutoProcessor = model(async (samples) => ({ samples }));
+`
+const alignmentVocabulary = { '<pad>': 0, '|': 1, e: 2 }
+
 const vendorStubs = {
   'audio-analysis-transcription.js': whisperStub,
   'browser-translation.js': helsinkiStub,
@@ -101,6 +125,12 @@ async function openEditor(page: Page) {
       route.fulfill({ contentType: 'text/javascript', body }),
     )
   }
+  await page.route('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: transformersStub }),
+  )
+  await page.route('https://huggingface.co/**/vocab.json', (route) =>
+    route.fulfill({ json: alignmentVocabulary }),
+  )
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Subtitle Editor' })).toBeVisible()
   return backendCalls
@@ -148,7 +178,9 @@ test('transcribes, translates, edits, undoes and exports without a server', asyn
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('dialog').getByRole('button', { name: 'Export', exact: true }).click()
-  expect(await readFile((await (await downloading).path())!, 'utf8')).toContain('Edited online')
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('acceptance-video.en.srt')
+  expect(await readFile((await download.path())!, 'utf8')).toContain('Edited online')
   expect(backendCalls).toEqual([])
 })
 
@@ -161,6 +193,7 @@ test('unlocks pyannote with a token once, labels speakers and translates through
   await page.getByRole('combobox', { name: 'Translate to' }).selectOption('es')
   await page.getByRole('checkbox', { name: 'Identify speakers' }).check()
   const generate = page.getByRole('button', { name: 'Generate subtitles', exact: true })
+  await page.getByRole('combobox', { name: 'Speaker model' }).selectOption('community-1')
   await expect(generate).toBeDisabled()
 
   const token = page.getByLabel('Hugging Face token')
@@ -182,20 +215,40 @@ test('unlocks pyannote with a token once, labels speakers and translates through
   const track = dialog.getByRole('combobox', { name: 'Track' })
   const spanish = track.locator('option', { hasText: 'Translation — ES' })
   await track.selectOption((await spanish.getAttribute('value'))!)
+  await expect(dialog.getByLabel('File name')).toHaveValue('acceptance-video.es')
+  await dialog.getByLabel('File name').fill('renamed.es')
   const downloading = page.waitForEvent('download')
   await dialog.getByRole('button', { name: 'Export', exact: true }).click()
-  const exported = await readFile((await (await downloading).path())!, 'utf8')
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('renamed.es.srt')
+  const exported = await readFile((await download.path())!, 'utf8')
   expect(exported).toContain('SPEAKER_00')
   expect(exported).toContain('en>es de>en base heard de')
 
   await page.reload()
   await chooseMedia(page, video)
   await page.getByRole('checkbox', { name: 'Identify speakers' }).check()
+  await page.getByRole('combobox', { name: 'Speaker model' }).selectOption('community-1')
   await expect(page.getByText('pyannote is ready in this browser.')).toBeVisible()
   await page.getByRole('button', { name: 'Remove model' }).click()
   await expect(page.getByLabel('Hugging Face token')).toHaveValue('')
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
   expect(stored).not.toContain('hf_valid')
+})
+
+test('aligns lines to their words and finds speakers without a token', async ({ page }) => {
+  await openEditor(page)
+  await chooseMedia(page, video)
+  await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('en')
+  await page.getByRole('checkbox', { name: 'Word alignment' }).check()
+  await page.getByRole('checkbox', { name: 'Identify speakers' }).check()
+  await expect(page.getByLabel('Hugging Face token')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
+  await expect(clip(page, 'Subtitles — EN · SPEAKER_00')).toBeVisible()
+  // Whisper said 0.1 s. Both lines' 26 characters fill the last audible frames of the 6-second clip.
+  const start = page.getByRole('textbox', { name: 'Start time' }).first()
+  await expect(start).toHaveValue('00:05.515')
+  await expect(page.getByText(/could not be/)).toHaveCount(0)
 })
 
 test('transcribes audio the range demuxer cannot read', async ({ page }, testInfo) => {

@@ -1,12 +1,13 @@
-// Unlocks and runs pyannote community-1 in this browser. The access token is used for the two gated
-// downloads and then dropped. Only the verified model files are kept, in this browser's own storage.
+// Runs the chosen speaker model in this browser. pyannote community-1 must be unlocked first: the
+// access token is used for its two gated downloads and then dropped. Only the verified model files
+// are kept, in this browser's own storage.
 import { loadGpuInference } from "./pyannote-inference.js";
 import { assignBrowserSpeakersToSegments } from "./vendor/audio-analysis-speakers.js";
 import { createBrowserCommunityDiarizationAdapter } from "./vendor/pyannote-community.js";
 import { loadCommunityDiarizationResources } from "./vendor/pyannote-resources.js";
 
-function report(message, detail) {
-  self.postMessage({ type: "progress", progress: { stage: "diarize", message, detail } });
+function report(message, detail, stage = "diarize") {
+  self.postMessage({ type: "progress", progress: { stage, message, detail } });
 }
 
 const entry = (cacheKey, name) => `${cacheKey}${encodeURIComponent(name)}`;
@@ -44,17 +45,31 @@ async function storedBundle({ cacheName, cacheKey }) {
   return { ...identity, files };
 }
 
-async function diarize(message) {
+async function community(message) {
   const adapter = createBrowserCommunityDiarizationAdapter({ loadInference: loadGpuInference });
   try {
-    const result = await adapter.diarize(message.samples, await storedBundle(message), {
+    return await adapter.diarize(message.samples, await storedBundle(message), {
       onProgress: ({ message: text, completedWindows, totalWindows }) =>
         report(text, { percent: (completedWindows / totalWindows) * 100 }),
     });
-    return assignBrowserSpeakersToSegments(message.segments, result).map(({ speaker }) => speaker);
   } finally {
     await adapter.dispose();
   }
+}
+
+async function open({ samples }) {
+  const { detectSpeakers } = await import("./speaker-pipeline.js");
+  return detectSpeakers(samples, {
+    onDownload: (detail) => report("Downloading the speaker model…", detail, "model"),
+    onProgress: (detail) => report("Identifying speakers…", detail),
+  });
+}
+
+const pipelines = { "community-1": community, "pyannote-3.1": open };
+
+async function diarize(message) {
+  const result = await pipelines[message.model](message);
+  return assignBrowserSpeakersToSegments(message.segments, result).map(({ speaker }) => speaker);
 }
 
 self.onmessage = async ({ data }) => {

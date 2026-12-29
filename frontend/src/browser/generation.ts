@@ -1,6 +1,7 @@
 import { generatedSubtitleTrack } from '../../../site/lib/browser-generation'
 import {
   inspectBrowserTranscriptionSupport,
+  readSpeechSamples,
   transcribeReferenceVideo,
   type BrowserTranscriptionProgress,
 } from '../../../site/lib/browser-transcription'
@@ -18,8 +19,9 @@ import type {
   SubtitleJobProgress,
   SubtitleJobUpdate,
 } from '../generation/types'
+import { alignWords, applyAlignment, doubtfulLines } from './alignment'
 import { mediaFile } from './media'
-import { identifySpeakers, isUnlocked } from './speakers'
+import { identifySpeakers, isUnlocked, speakerModels } from './speakers'
 import { prepareTranslation } from './translation'
 
 type BrowserJob = {
@@ -47,6 +49,7 @@ export async function preflight(): Promise<GenerationPreflight> {
 
 const workPhases: Record<string, SubtitleJobPhase> = {
   transcribe: 'transcribing',
+  align: 'aligning',
   diarize: 'diarizing',
   translate: 'translating',
 }
@@ -83,7 +86,8 @@ export function createProgressReader() {
 }
 
 export const startSubtitleGeneration: typeof StartJob = async (options) => {
-  const { sourceLanguage: language = '', targetLanguages = [], model = 'base', diarize } = options
+  const { sourceLanguage: language = '', targetLanguages = [], model = 'base' } = options
+  const { alignment, diarize, speakerModel = speakerModels[0].id } = options
   const file = mediaFile(options.video.id)
   if (!language) {
     throw new Error('Choose the spoken language first.')
@@ -95,7 +99,8 @@ export const startSubtitleGeneration: typeof StartJob = async (options) => {
     target,
     ...prepareTranslation(language, target, signal),
   }))
-  if (diarize && !(await isUnlocked())) {
+  const gated = speakerModels.some(({ id, gated }) => gated && id === speakerModel)
+  if (diarize && gated && !(await isUnlocked())) {
     abort.abort()
     throw new Error('Unlock pyannote with your Hugging Face token first, or turn off Identify speakers.')
   }
@@ -140,10 +145,29 @@ export const startSubtitleGeneration: typeof StartJob = async (options) => {
     )
     // Later steps add to the transcript. Their failure must not discard it.
     const notices: string[] = []
+    let decoded: Promise<Float32Array> | undefined
+    const speech = () => (decoded ??= readSpeechSamples(file, signal))
+    if (alignment && cues.length) {
+      publish({ kind: 'progress', progress: { state: 'running', phase: 'aligning' } })
+      try {
+        const times = await alignWords(await speech(), cues, language, reportStage(), signal)
+        cues = applyAlignment(cues, times)
+        const doubtful = doubtfulLines(times)
+        if (doubtful) {
+          notices.push(
+            `Check these lines, their words barely match the sound: ${doubtful}. Whisper may have misheard or invented them.`,
+          )
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        notices.push(`Words could not be aligned. ${errorMessage(error)}`)
+      }
+    }
     if (diarize) {
       publish({ kind: 'progress', progress: { state: 'running', phase: 'diarizing' } })
       try {
-        cues = await identifySpeakers(file, cues, reportStage(), signal)
+        const samples = await speech()
+        cues = await identifySpeakers(samples, cues, speakerModel, reportStage(), signal)
         const silent = cues.filter((cue) => !cue.actor).length
         if (silent) {
           notices.push(

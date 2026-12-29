@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest'
 
+import { applyAlignment, doubtfulLines } from './alignment'
 import { createProgressReader } from './generation'
 import { helsinkiLegs } from './translation'
+
+describe('applyAlignment', () => {
+  it('moves matched lines and fits unmatched lines between them', () => {
+    const cues = [0, 1000, 2000].map((startMs, index) => ({
+      startMs,
+      endMs: startMs + 1000,
+      text: String(index),
+    }))
+    const times = [
+      { startSeconds: 0.4, endSeconds: 1.2, confidence: 0.9 },
+      null,
+      { startSeconds: 1.8, endSeconds: 2.5, confidence: 0.1 },
+    ]
+    expect(applyAlignment(cues, times).map(({ startMs, endMs }) => [startMs, endMs])).toEqual([
+      [400, 1200],
+      [1200, 1800],
+      [1800, 2500],
+    ])
+    expect(applyAlignment(cues, [null, null, null])).toEqual(cues)
+    expect(doubtfulLines(times)).toBe('2–3')
+    expect(doubtfulLines([times[0], times[2], times[0], times[2]])).toBe('2, 4')
+  })
+})
 
 describe('helsinkiLegs', () => {
   it('uses one model with English and two without it', () => {

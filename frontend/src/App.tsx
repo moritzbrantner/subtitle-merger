@@ -402,6 +402,7 @@ function App() {
         <SubtitleExportDialog
           open={isExportDialogOpen}
           document={document}
+          mediaStem={videoLoader.selectedVideo?.stem ?? 'subtitles'}
           selectedTrackIds={selection.trackIds}
           locale={locale}
           onClose={() => setIsExportDialogOpen(false)}

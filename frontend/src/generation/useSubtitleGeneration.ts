@@ -202,8 +202,9 @@ export function useSubtitleGeneration({
     sourceLanguage: getPreferredLocale(),
     targetLanguages: [],
     model: platform.generation.defaultModel,
-    alignment: platform.generation.alignment,
+    alignment: platform.generation.alignsByDefault,
     diarize: false,
+    speakerModel: platform.generation.speakerModels?.[0]?.id,
   }))
   const [status, setStatus] = useState<GenerationStatus>({ videoId: video?.id, isGenerating: false })
 

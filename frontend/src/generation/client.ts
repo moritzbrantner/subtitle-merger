@@ -24,6 +24,7 @@ export type GenerationSettings = {
   model: WhisperModel
   alignment: boolean
   diarize: boolean
+  speakerModel?: string
   speakerCount?: number
 }
 

@@ -229,7 +229,7 @@ test('opens, generates, edits and exports subtitles through the application shel
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const download = await downloadPromise
   const downloadPath = await download.path()
-  expect(download.suggestedFilename()).toBe('subtitles-en.srt')
+  expect(download.suggestedFilename()).toBe('acceptance-video.en.srt')
   expect(downloadPath).not.toBeNull()
   const exported = await readFile(downloadPath!, 'utf8')
   expect(exported).toContain('00:00:00,000 --> 00:00:01,500')

@@ -1,9 +1,9 @@
 import {
-  readSpeechSamples,
   runBrowserWorker,
   type BrowserTranscriptionProgress,
 } from '../../../site/lib/browser-transcription'
 import type { GeneratedCue } from '../generation/types'
+import type { SpeakerModel } from '../platform'
 
 const worker = 'diarization-worker.js'
 // Change the name when the pinned model changes, so an outdated copy is never used.
@@ -11,6 +11,12 @@ const store = {
   cacheName: 'subtitle-editor-pyannote-community-1',
   cacheKey: `${import.meta.env.BASE_URL}pyannote-community-1/`,
 }
+
+// "gated" models need the unlock step below.
+export const speakerModels = [
+  { id: 'pyannote-3.1', label: 'pyannote 3.1', gated: false },
+  { id: 'community-1', label: 'pyannote community-1', gated: true },
+] as const satisfies readonly SpeakerModel[]
 
 export async function isUnlocked(): Promise<boolean> {
   if (!('caches' in globalThis)) return false
@@ -39,8 +45,9 @@ export async function lock(): Promise<void> {
 }
 
 export async function identifySpeakers(
-  file: File,
+  samples: Float32Array,
   cues: readonly GeneratedCue[],
+  model: string,
   onProgress: (progress: BrowserTranscriptionProgress) => void,
   signal: AbortSignal,
 ): Promise<GeneratedCue[]> {
@@ -48,7 +55,8 @@ export async function identifySpeakers(
     worker,
     {
       type: 'diarize',
-      samples: await readSpeechSamples(file, signal),
+      model,
+      samples,
       segments: cues.map((cue) => ({
         startSeconds: cue.startMs / 1000,
         endSeconds: cue.endMs / 1000,

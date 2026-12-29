@@ -40,7 +40,9 @@ export function GenerationPanel({
   const [readiness, setReadiness] = useState<GenerationPreflight>()
   const [readinessError, setReadinessError] = useState<string>()
   const unavailable = readiness?.unavailableReason
-  const { speakerAccess } = platform.generation
+  const { alignmentDownload, speakerAccess, speakerModels = [] } = platform.generation
+  const speakerModel = speakerModels.find(({ id }) => id === settings.speakerModel)
+  const needsAccess = diarize && !!speakerModel?.gated
   const [unlocked, setUnlocked] = useState(!speakerAccess)
   useEffect(() => {
     let active = true
@@ -123,17 +125,15 @@ export function GenerationPanel({
         </label>
       </div>
       <div className="generation-switches">
-        {platform.generation.alignment && (
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={alignment}
-              disabled={isGenerating}
-              onChange={(event) => change({ alignment: event.target.checked })}
-            />
-            {messages.wordAlignment}
-          </label>
-        )}
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={alignment}
+            disabled={isGenerating}
+            onChange={(event) => change({ alignment: event.target.checked })}
+          />
+          {messages.wordAlignment}
+        </label>
         {readiness?.diarizationAvailable && (
           <label className="checkbox-label">
             <input
@@ -146,7 +146,33 @@ export function GenerationPanel({
           </label>
         )}
       </div>
-      {diarize && speakerAccess && (
+      {alignment && alignmentDownload && (
+        <small>
+          {messages.alignmentHint} {alignmentDownload(sourceLanguage)}.
+        </small>
+      )}
+      {diarize && speakerModels.length > 1 && (
+        <div className="speaker-count">
+          <label>
+            {messages.speakerModel}
+            <select
+              value={settings.speakerModel}
+              disabled={isGenerating}
+              onChange={(event) => change({ speakerModel: event.target.value })}
+            >
+              {speakerModels.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            {speakerModel?.gated ? messages.gatedSpeakerModel : messages.openSpeakerModel}
+          </small>
+        </div>
+      )}
+      {needsAccess && speakerAccess && (
         <SpeakerAccess
           messages={messages}
           access={speakerAccess}
@@ -155,25 +181,23 @@ export function GenerationPanel({
           onUnlockedChange={setUnlocked}
         />
       )}
-      {diarize && (
+      {diarize && !speakerModels.length && (
         <div className="speaker-count">
-          {!speakerAccess && (
-            <label>
-              {messages.speakerCount}
-              <select
-                value={speakerCount ?? ''}
-                disabled={isGenerating}
-                onChange={(event) =>
-                  change({ speakerCount: Number(event.target.value) || undefined })
-                }
-              >
-                <option value="">Auto</option>
-                {Array.from({ length: 32 }, (_, i) => (
-                  <option key={i + 1}>{i + 1}</option>
-                ))}
-              </select>
-            </label>
-          )}
+          <label>
+            {messages.speakerCount}
+            <select
+              value={speakerCount ?? ''}
+              disabled={isGenerating}
+              onChange={(event) =>
+                change({ speakerCount: Number(event.target.value) || undefined })
+              }
+            >
+              <option value="">Auto</option>
+              {Array.from({ length: 32 }, (_, i) => (
+                <option key={i + 1}>{i + 1}</option>
+              ))}
+            </select>
+          </label>
           <small>{messages.diarizationHint}</small>
         </div>
       )}
@@ -216,7 +240,7 @@ export function GenerationPanel({
       {!sourceLanguage && <small>{messages.translateHint}</small>}
       <button
         className="primary generate-button"
-        disabled={isGenerating || !!unavailable || (diarize && !unlocked)}
+        disabled={isGenerating || !!unavailable || (needsAccess && !unlocked)}
         onClick={onGenerate}
       >
         {isGenerating ? <LoaderCircle className="spin" /> : <Sparkles />}

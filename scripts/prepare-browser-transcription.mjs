@@ -41,6 +41,7 @@ const contracts = {
     "cpu: false",
   ],
   "audio-analysis-speakers.js": ["export function assignBrowserSpeakersToSegments"],
+  "pkg/audio_analysis_transcription_wasm.js": ["export function alignCtcEmissions"],
   "pyannote-resources.js": ["loadCommunityDiarizationResources", 'credentials: "omit"'],
   "pyannote-community.js": [
     "createBrowserCommunityDiarizationAdapter",
@@ -101,20 +102,22 @@ try {
       "wasm-pack is required. Install it with: cargo install wasm-pack --version 0.14.0 --locked",
     );
   }
-  run(
-    "wasm-pack",
-    [
-      "build",
-      resolve(audio, "crates/bindings/audio-analysis-speakers-wasm"),
-      "--target",
-      "web",
-      "--out-name",
-      "audio_analysis_speakers_wasm",
-      "--out-dir",
-      resolve(vendorDirectory, "pkg"),
-    ],
-    audio,
-  );
+  for (const binding of ["speakers", "transcription"]) {
+    run(
+      "wasm-pack",
+      [
+        "build",
+        resolve(audio, `crates/bindings/audio-analysis-${binding}-wasm`),
+        "--target",
+        "web",
+        "--out-name",
+        `audio_analysis_${binding}_wasm`,
+        "--out-dir",
+        resolve(vendorDirectory, "pkg"),
+      ],
+      audio,
+    );
+  }
   // wasm-pack ignores its own output, which would also hide it from the published site.
   await rm(resolve(vendorDirectory, "pkg", ".gitignore"), { force: true });
 

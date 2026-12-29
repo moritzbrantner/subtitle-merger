@@ -23,7 +23,7 @@ This installs the pinned frontend dependencies, reuses working FFmpeg/ffprobe fr
 3. You can also **Start manually**, **Import subtitles**, or drop one or more subtitle files onto an open recording. New tracks keep your existing edits. Silent media supports manual editing and import.
 4. Drag either divider or focus it and use the arrow keys. Use the monitor selector to compare all tracks, isolate the selected track, or hide subtitles. Search the cue list and disable **Follow playhead** when inspecting another section.
 5. Edit text and timing directly. Type `mm:ss.sss` or `hh:mm:ss.sss`, press Enter to commit, or Escape to discard. Up and Down nudge by 1 ms, or 100 ms with Shift. Comma and period step backward and forward at the average video frame rate, or by 10 ms without frame-rate data. Variable-rate footage can land between actual frame boundaries. The buttons beside the cue times set its start or end at the playhead.
-6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT, WebVTT or ASS. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
+6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT, WebVTT or ASS. The file is named after the media with the track’s language, such as `movie.de.srt`. Put it in the same folder as the video and media players load it automatically. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
 
 ### History and subtitle styles in both editors
 
@@ -67,11 +67,13 @@ Open **Speaker index** beside the cue search field to see cue counts, assign a n
 
 API clients can submit `model`, `alignment`, `diarize`, optional `speakerCount` and repeated `targetLanguage` fields with the existing media ID. The first successful translation remains in `translationTrack` and any others appear in `additionalTranslationTracks`, in request order. Add supported choices to the generation form and backend validation together, then exercise the same generation and export flow.
 
-The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Use `bun start` for word alignment and the full host-native generation workflow.
+The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Use `bun start` for larger models and the full host-native generation workflow.
 
 Online translation uses Helsinki-NLP OPUS-MT models between English, German, French, Spanish and Dutch. Desktop Chrome adds the other languages with its built-in translator. OPUS-MT can invent text for one- or two-word lines, so review those.
 
-To identify speakers online, enable **Identify speakers**, accept the [pyannote community-1 terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and paste a Hugging Face token with read access. The token goes only to Hugging Face and is not saved. The browser keeps the model, so you need the token once. Recordings can be up to one hour long. A line without a speaker means pyannote found no voice there, which often reveals text that Whisper invented during silence.
+**Word alignment** moves every line to its spoken words. Online it is off by default, because the model for English is a download of up to 0.4 GB and the one for another language up to 1.3 GB. It supports every spoken language in the list. After a run, the editor names lines whose words barely match the sound. Whisper may have misheard or invented those. To add a language, add a character-based wav2vec2 ONNX model to `site/public/alignment-worker.js`.
+
+To identify speakers online, enable **Identify speakers** and choose a **Speaker model**. **pyannote 3.1** works right away. For **pyannote community-1**, accept its [terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and paste a Hugging Face token with read access. The token goes only to Hugging Face and is not saved. The browser keeps the model, so you need the token once. That model accepts recordings of up to one hour. A line without a speaker means that no voice was found there, which often reveals text that Whisper invented during silence.
 
 ### Startup options and troubleshooting
 

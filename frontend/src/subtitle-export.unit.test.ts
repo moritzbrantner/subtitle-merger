@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { readAssPresentation } from '../../site/shared/ass-presentation'
 import { defaultStyle } from '../../site/shared/subtitle-style'
-import { exportSubtitleTrack, listEditableSubtitleTracks } from './subtitle-export'
+import { exportSubtitleTrack, listEditableSubtitleTracks, subtitleFileStem } from './subtitle-export'
 import { buildSubtitleSession, type SubtitleAsset, type TimelineItemData } from './subtitle-session'
 
 type EditableTextData = TimelineTextItemData & { cues: TimelineTextCue[] }
@@ -238,4 +238,13 @@ it('keeps ASS colors, explicit off flags, position, layer, actor and short cues'
   })
   expect(parsed.cue(1).style).toEqual({})
   expect(exportSubtitleTrack(document, track.id, 'srt').text).not.toContain('\\bord')
+})
+
+it('names files after the video with a language suffix, keeping its exact spelling', () => {
+  expect(subtitleFileStem('Über uns (2024) v1.2', 'de')).toBe('Über uns (2024) v1.2.de')
+  expect(subtitleFileStem('movie', 'und')).toBe('movie')
+  expect(subtitleFileStem('movie')).toBe('movie')
+  const { document } = session()
+  const exported = exportSubtitleTrack(document, 'subtitle-generated-de', 'webvtt', 'movie.de')
+  expect(exported.filename).toBe('movie.de.vtt')
 })

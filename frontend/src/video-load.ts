@@ -230,6 +230,15 @@ export function importCaptions(file: File, text: string, durationMs: number) {
   return result.asset
 }
 
+const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' })
+
+/** Reads "de" from "movie.de.srt" or "movie.de.forced.srt", but nothing from "movie.cut.srt". */
+export function filenameLanguage(filename: string) {
+  const [, ...parts] = filename.toLowerCase().split('.').slice(0, -1)
+  const suffixes = parts.slice(-2).reverse()
+  return suffixes.find((part) => /^[a-z]{2,3}(-[a-z]{2,4})?$/.test(part) && languageNames.of(part))
+}
+
 function parseSubtitleAsset(
   subtitle: LoadedSubtitle,
   text: string,
@@ -255,6 +264,7 @@ function parseSubtitleAsset(
     const data: TimelineTextItemData = {
       mediaType: 'text',
       format: parsed.format,
+      language: filenameLanguage(subtitle.filename),
       text,
       cues: parsed.cues,
       styles: parsed.styles,

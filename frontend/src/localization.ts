@@ -23,6 +23,12 @@ export type AppMessages = {
   transcriptionSettings: string
   model: string
   wordAlignment: string
+  alignmentHint: string
+  speakerModel: string
+  openSpeakerModel: string
+  gatedSpeakerModel: string
+  fileName: string
+  fileNameHint: string
   speakerCount: string
   diarizationHint: string
   addLanguage: string
@@ -149,6 +155,12 @@ const messages: Record<Locale, AppMessages> = {
     transcriptionSettings: 'Transcription settings',
     model: 'Model',
     wordAlignment: 'Word alignment',
+    alignmentHint: 'Moves each line to its spoken words. The first use downloads up to',
+    speakerModel: 'Speaker model',
+    openSpeakerModel: 'Works right away. The first use downloads about 33 MB.',
+    gatedSpeakerModel: 'Needs a Hugging Face token once. Up to one hour of audio.',
+    fileName: 'File name',
+    fileNameHint: 'Keep it in the same folder as the video and players load it automatically.',
     speakerCount: 'Speaker count',
     diarizationHint: 'Diarization estimates voices. Review labels in the speaker index.',
     addLanguage: 'Add language',
@@ -292,6 +304,12 @@ const messages: Record<Locale, AppMessages> = {
     transcriptionSettings: 'Transkription',
     model: 'Modell',
     wordAlignment: 'Wortausrichtung',
+    alignmentHint: 'Setzt jede Zeile genau auf ihre Wörter. Der erste Einsatz lädt bis zu',
+    speakerModel: 'Sprechermodell',
+    openSpeakerModel: 'Sofort nutzbar. Der erste Einsatz lädt etwa 33 MB.',
+    gatedSpeakerModel: 'Braucht einmalig ein Hugging-Face-Token. Bis zu eine Stunde Ton.',
+    fileName: 'Dateiname',
+    fileNameHint: 'Im selben Ordner wie das Video laden Player die Datei automatisch.',
     speakerCount: 'Sprecherzahl',
     diarizationHint:
       'Die Sprechererkennung ist eine Schätzung. Prüfe die Namen im Sprecherverzeichnis.',
@@ -438,6 +456,12 @@ const messages: Record<Locale, AppMessages> = {
     transcriptionSettings: 'Ajustes de transcripción',
     model: 'Modelo',
     wordAlignment: 'Alineación de palabras',
+    alignmentHint: 'Ajusta cada línea a sus palabras. El primer uso descarga hasta',
+    speakerModel: 'Modelo de hablantes',
+    openSpeakerModel: 'Listo para usar. El primer uso descarga unos 33 MB.',
+    gatedSpeakerModel: 'Requiere una vez un token de Hugging Face. Hasta una hora de audio.',
+    fileName: 'Nombre del archivo',
+    fileNameHint: 'En la misma carpeta que el vídeo, los reproductores lo cargan solos.',
     speakerCount: 'N.º de hablantes',
     diarizationHint: 'La detección de voces es aproximada. Revisa las etiquetas en el índice.',
     addLanguage: 'Añadir idioma',
