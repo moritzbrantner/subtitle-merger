@@ -21,6 +21,7 @@ use native_whisperx::{
 use crate::{AppError, AppState, RegisteredFileKind};
 
 mod contracts;
+mod lines;
 
 use contracts::{JobPhase, JobState, phase_for_event, phase_for_task};
 
@@ -697,14 +698,15 @@ fn run_native_job(
         };
         match transcription {
             Ok(FiniteTranscriptionOutcome::Completed(report)) => {
-                let source_track = track_from_transcript(&report.transcript, false);
+                let transcript = lines::split_long_lines(&report.transcript);
+                let source_track = track_from_transcript(&transcript, false);
                 translate_targets(
                     source_track,
                     &options.targets,
                     alignment_warning.as_deref(),
                     |target| {
                         let attempt = translate_track(
-                            &report.transcript,
+                            &transcript,
                             source_language.as_deref(),
                             target,
                             translation_config(cache_dir.clone(), model_cache_only),

@@ -217,6 +217,9 @@ test('unlocks pyannote with a token once, labels speakers and translates through
   await track.selectOption((await spanish.getAttribute('value'))!)
   await expect(dialog.getByLabel('File name')).toHaveValue('acceptance-video.es')
   await dialog.getByLabel('File name').fill('renamed.es')
+  const speakerNames = dialog.getByRole('checkbox', { name: /speaker names/ })
+  await expect(speakerNames).not.toBeChecked()
+  await speakerNames.check()
   const downloading = page.waitForEvent('download')
   await dialog.getByRole('button', { name: 'Export', exact: true }).click()
   const download = await downloading

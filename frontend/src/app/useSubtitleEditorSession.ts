@@ -26,7 +26,7 @@ import {
   type SubtitleSession,
   type TimelineItemData,
 } from '../subtitle-session'
-import type { CueCommand } from './cue-edit'
+import { removeLinesInAllTracks, type CueCommand, type CueRowRef } from './cue-edit'
 import {
   chooseActiveTrack,
   isTextTrack,
@@ -59,6 +59,7 @@ type SubtitleEditorSessionAction =
       referenceVideoDurationMs: number
       referenceAudio: ReferenceVideoAudio
     }
+  | { type: 'remove-lines'; trackId: string; rows: CueRowRef[] }
   | { type: 'master-style'; style: SubtitleStyle }
   | { type: 'edit-track'; track: SubtitleDocument['tracks'][number] }
   | { type: 'speaker'; change: SpeakerEdit }
@@ -206,6 +207,16 @@ function reduceSession(
         state,
         syncSpeakerLabels(state.document, { ...state.document, tracks }),
         'Edit cues',
+      )
+    }
+    case 'remove-lines': {
+      const { trackId, rows } = action
+      const tracks = removeLinesInAllTracks(state.document.tracks, trackId, rows)
+      if (tracks.every((track, index) => track === state.document.tracks[index])) return state
+      return recordEdit(
+        state,
+        syncSpeakerLabels(state.document, { ...state.document, tracks }),
+        'Remove lines',
       )
     }
     case 'speaker':
@@ -419,6 +430,8 @@ export function useSubtitleEditorSession() {
     edit,
     setMasterStyle: (style: SubtitleStyle) => dispatch({ type: 'master-style', style }),
     editTrack: (track: SubtitleDocument['tracks'][number]) => dispatch({ type: 'edit-track', track }),
+    removeLines: (trackId: string, rows: CueRowRef[]) =>
+      dispatch({ type: 'remove-lines', trackId, rows }),
     changeSpeaker: (change: SpeakerEdit) => dispatch({ type: 'speaker', change }),
     replaceSession,
     appendAssets,

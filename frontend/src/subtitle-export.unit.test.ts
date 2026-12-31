@@ -103,9 +103,19 @@ describe('subtitle export', () => {
     expect(exported.text).toContain('3\n00:00:05,000 --> 00:00:05,500\nCopied subtitle')
   })
 
-  it('preserves speaker labels in SRT without putting them in the filename', () => {
+  it('writes speaker names into SRT text only on request', () => {
     const current = speakerSession()
-    const exported = exportSubtitleTrack(current.document, 'subtitle-generated-en', 'srt')
+    const plain = exportSubtitleTrack(current.document, 'subtitle-generated-en', 'srt')
+    expect(plain.text).toContain('\nHello there\n')
+    expect(plain.text).not.toContain('SPEAKER_')
+
+    const exported = exportSubtitleTrack(
+      current.document,
+      'subtitle-generated-en',
+      'srt',
+      undefined,
+      true,
+    )
 
     expect(exported.filename).toBe('subtitles-en.srt')
     expect(exported.text).toContain('SPEAKER_00: Hello there')
@@ -153,7 +163,7 @@ describe('subtitle export', () => {
       },
     })
 
-    const exported = exportSubtitleTrack(current.document, track.id, 'srt')
+    const exported = exportSubtitleTrack(current.document, track.id, 'srt', undefined, true)
 
     expect(exported.text).toContain('1\n00:00:01,250 --> 00:00:02,500\nSPEAKER_00: Edited hello')
     expect(exported.text).toContain('3\n00:00:05,000 --> 00:00:05,500\nSPEAKER_01: Copied reply')
@@ -181,7 +191,7 @@ describe('subtitle export', () => {
     })
 
     expect(listEditableSubtitleTracks(withAudio.document)).toEqual([
-      { id: 'subtitle-generated-de', label: 'Translation', language: 'de' },
+      { id: 'subtitle-generated-de', label: 'Translation', language: 'de', hasSpeakers: false },
     ])
   })
 
