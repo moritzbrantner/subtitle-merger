@@ -8,11 +8,13 @@ Subtitle Merger consumes Timeline Editor as a product dependency. Timeline Edito
 
 The declaration pins exact Git revisions for `@moenarch/editor-core` and `@moritzbrantner/timeline-editor`. Source packages are built and materialized under those real package identities; no acceptance-only alias or alternate package namespace is introduced.
 
-Source paths are transport, not identity. CI checks the pinned repositories out under `.source/`. For local work, `scripts/source-deps` bridges `EDITOR_CORE_SOURCE` and `TIMELINE_EDITOR_SOURCE`, or sibling `../editor-core` and `../timeline-editor` checkouts, into those ignored `.source/` paths before delegating to coding-tooling.
+Source paths are transport, not identity. `scripts/source-deps` bridges `EDITOR_CORE_SOURCE` and `TIMELINE_EDITOR_SOURCE`, or sibling `../editor-core` and `../timeline-editor` checkouts, into those ignored `.source/` paths before delegating to coding-tooling.
 
 ## Local workflow
 
-Keep sibling `coding-tooling/`, `editor-core/`, `timeline-editor/`, and `subtitle-merger/` checkouts available at the revisions declared by `.coding-tooling.source-deps.json`, then run:
+For a clean checkout with coding-tooling installed, run `bun run source:checkouts`. It fetches only missing sources and refuses to move an existing checkout. The bridge creates Timeline Editor’s ignored `.source/editor-core` link if absent, including when Timeline Editor is a sibling. An existing nested checkout must match the declared revision.
+
+Alternatively, keep sibling `coding-tooling/`, `editor-core/`, `timeline-editor/`, and `subtitle-merger/` checkouts available at the revisions declared by `.coding-tooling.source-deps.json`, then run:
 
 ```sh
 bun run source:verify-graph
@@ -29,6 +31,6 @@ Use `bun run source:restore` or `bun run verify:registry` to return to the commi
 
 ## CI boundary
 
-Browser Acceptance checks out coding-tooling plus the exact Editor Core and Timeline Editor revisions declared by the source graph. It verifies the graph before preparation, smoke-tests the materialized canonical package identities, and then runs the existing browser suites. Advancing either source revision is therefore an explicit integration change with reviewable evidence rather than implicitly following a moving branch.
+Browser Acceptance uses the ordinary frozen install, so it tests the same editor packages the application ships with. A dependency update changes both in one step. Source mode is for local work on several editor repositories at once and has no part in CI.
 
-This keeps browser integration ahead of package publication while preserving a separately reproducible ordinary-install path.
+When working from source, set the Timeline Editor revision in `.coding-tooling.source-deps.json` to the one in `frontend/package.json`, and take the Editor Core revision from Timeline Editor's own source declaration. `source:verify-graph` reports a mismatch between the two.
