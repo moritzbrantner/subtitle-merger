@@ -1,8 +1,7 @@
 name: Pages
 
 on:
-  # Unfiltered: `build` is a required check on main (ruleset main-trusted-merge), so it must
-  # report on every pull request.
+  # Check calls this on every pull request and reports it through `merge-ready`.
   workflow_call:
   push:
     branches: [main]
