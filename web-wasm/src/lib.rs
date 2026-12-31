@@ -525,7 +525,6 @@ enum Mp4TrackResult {
 
 #[derive(Default)]
 struct Mp4SampleTable {
-    codec: String,
     stts: Vec<(u32, u32)>,
     ctts: Vec<(u32, i64)>,
     stsc: Vec<(u32, u32)>,
@@ -552,8 +551,8 @@ fn parse_mp4_track(bytes: &[u8], trak: Mp4Box) -> Result<Option<Mp4TrackResult>,
     let Some(stbl) = child_box(bytes, minf, b"stbl") else {
         return Ok(None);
     };
-    let table = parse_mp4_sample_table(bytes, stbl);
-    let textual_codec = matches!(table.codec.as_str(), "tx3g" | "wvtt" | "stpp" | "text");
+    let codec = parse_mp4_sample_codec(bytes, stbl);
+    let textual_codec = matches!(codec.as_str(), "tx3g" | "wvtt" | "stpp" | "text");
     let subtitle_handler = matches!(handler.as_str(), "subt" | "sbtl" | "text" | "clcp");
     if !textual_codec && !subtitle_handler {
         return Ok(None);
@@ -573,7 +572,7 @@ fn parse_mp4_track(bytes: &[u8], trak: Mp4Box) -> Result<Option<Mp4TrackResult>,
         return Ok(Some(Mp4TrackResult::Unsupported(UnsupportedTrack {
             title,
             language,
-            codec: if table.codec.is_empty() { "unknown".into() } else { table.codec },
+            codec: if codec.is_empty() { "unknown".into() } else { codec },
             reason: "This embedded subtitle codec is not text-decodable in the static browser build.".into(),
         })));
     }
@@ -581,8 +580,9 @@ fn parse_mp4_track(bytes: &[u8], trak: Mp4Box) -> Result<Option<Mp4TrackResult>,
         return Err(format!("Skipped MP4 subtitle track {track_id}: missing media timescale."));
     }
 
-    let sample_offsets = build_mp4_sample_offsets(&table)
-        .map_err(|message| format!("Skipped MP4 subtitle track {track_id}: {message}"))?;
+    let skipped = |message: String| format!("Skipped MP4 subtitle track {track_id}: {message}");
+    let table = parse_mp4_sample_table(bytes, stbl, bytes.len() as u64).map_err(skipped)?;
+    let sample_offsets = build_mp4_sample_offsets(&table).map_err(skipped)?;
     let timings = expand_mp4_timings(&table, sample_offsets.len());
     let mut cues = Vec::new();
     for (index, (offset, size)) in sample_offsets.into_iter().enumerate() {
@@ -594,7 +594,7 @@ fn parse_mp4_track(bytes: &[u8], trak: Mp4Box) -> Result<Option<Mp4TrackResult>,
         let Some((start_units, duration_units)) = timings.get(index).copied() else { break };
         let start_ms = units_to_ms(start_units, timescale);
         let end_ms = units_to_ms(start_units.saturating_add(duration_units), timescale).max(start_ms);
-        for text in decode_mp4_sample(&table.codec, sample) {
+        for text in decode_mp4_sample(&codec, sample) {
             if !text.trim().is_empty() {
                 cues.push(Cue {
                     start_ms,
@@ -609,12 +609,12 @@ fn parse_mp4_track(bytes: &[u8], trak: Mp4Box) -> Result<Option<Mp4TrackResult>,
         id: format!("embedded-mp4-{track_id}"),
         title,
         language,
-        format: match table.codec.as_str() {
+        format: match codec.as_str() {
             "wvtt" => "webvtt".into(),
             "stpp" => "ttml".into(),
             _ => "text".into(),
         },
-        codec: table.codec,
+        codec,
         forced: false,
         cues,
     })))
@@ -661,21 +661,28 @@ fn parse_hdlr(bytes: &[u8], hdlr: Mp4Box) -> Option<(String, String)> {
     Some((handler, name))
 }
 
-fn parse_mp4_sample_table(bytes: &[u8], stbl: Mp4Box) -> Mp4SampleTable {
+fn parse_mp4_sample_codec(bytes: &[u8], stbl: Mp4Box) -> String {
+    child_box(bytes, stbl, b"stsd")
+        .and_then(|stsd| parse_stsd_codec(bytes, stsd))
+        .unwrap_or_default()
+}
+
+/// Reads the sample tables of a track whose samples will be located in the file. `file_len` is the length of the
+/// whole file, which `bytes` need not hold.
+fn parse_mp4_sample_table(bytes: &[u8], stbl: Mp4Box, file_len: u64) -> Result<Mp4SampleTable, String> {
     let mut table = Mp4SampleTable::default();
     for item in mp4_boxes(bytes, stbl.payload_start, stbl.end) {
         match &item.kind {
-            b"stsd" => table.codec = parse_stsd_codec(bytes, item).unwrap_or_default(),
-            b"stts" => table.stts = parse_stts(bytes, item),
-            b"ctts" => table.ctts = parse_ctts(bytes, item),
-            b"stsc" => table.stsc = parse_stsc(bytes, item),
-            b"stsz" => table.sizes = parse_stsz(bytes, item),
-            b"stco" => table.chunk_offsets = parse_stco(bytes, item),
-            b"co64" => table.chunk_offsets = parse_co64(bytes, item),
+            b"stts" => table.stts = parse_stts(bytes, item)?,
+            b"ctts" => table.ctts = parse_ctts(bytes, item)?,
+            b"stsc" => table.stsc = parse_stsc(bytes, item)?,
+            b"stsz" => table.sizes = parse_stsz(bytes, item, file_len)?,
+            b"stco" => table.chunk_offsets = parse_stco(bytes, item)?,
+            b"co64" => table.chunk_offsets = parse_co64(bytes, item)?,
             _ => {}
         }
     }
-    table
+    Ok(table)
 }
 
 fn parse_stsd_codec(bytes: &[u8], stsd: Mp4Box) -> Option<String> {
@@ -689,63 +696,86 @@ fn parse_stsd_codec(bytes: &[u8], stsd: Mp4Box) -> Option<String> {
     Some(codec.to_string())
 }
 
-fn parse_stts(bytes: &[u8], stts: Mp4Box) -> Vec<(u32, u32)> {
-    let count = be_u32(bytes, stts.payload_start + 4).unwrap_or(0) as usize;
-    (0..count)
-        .filter_map(|index| {
-            let offset = stts.payload_start + 8 + index * 8;
-            Some((be_u32(bytes, offset)?, be_u32(bytes, offset + 4)?))
-        })
-        .collect()
+fn mp4_box_payload(bytes: &[u8], item: Mp4Box) -> &[u8] {
+    bytes.get(item.payload_start..item.end).unwrap_or_default()
 }
 
-fn parse_ctts(bytes: &[u8], ctts: Mp4Box) -> Vec<(u32, i64)> {
-    let version = *bytes.get(ctts.payload_start).unwrap_or(&0);
-    let count = be_u32(bytes, ctts.payload_start + 4).unwrap_or(0) as usize;
-    (0..count)
-        .filter_map(|index| {
-            let offset = ctts.payload_start + 8 + index * 8;
-            let samples = be_u32(bytes, offset)?;
-            let raw = be_u32(bytes, offset + 4)?;
+/// The entries of a table box: `header_len` bytes that end with a 32-bit entry count, then that many entries of
+/// `entry_size` bytes. The count comes from the file, so it is checked against the bytes the box holds before
+/// anything allocates or loops over it.
+fn mp4_table_entries(
+    bytes: &[u8],
+    table: Mp4Box,
+    header_len: usize,
+    entry_size: usize,
+) -> Result<std::slice::ChunksExact<'_, u8>, String> {
+    let kind = String::from_utf8_lossy(&table.kind);
+    let payload = mp4_box_payload(bytes, table);
+    let (Some(declared), Some(entries)) = (be_u32(payload, header_len - 4), payload.get(header_len..)) else {
+        return Err(format!("the {kind} table is truncated"));
+    };
+    let declared = declared as usize;
+    let held = entries.len() / entry_size;
+    if declared > held {
+        return Err(format!("the {kind} table declares {declared} entries but its box holds only {held}"));
+    }
+    Ok(entries[..declared * entry_size].chunks_exact(entry_size))
+}
+
+fn parse_stts(bytes: &[u8], stts: Mp4Box) -> Result<Vec<(u32, u32)>, String> {
+    Ok(mp4_table_entries(bytes, stts, 8, 8)?
+        .filter_map(|entry| Some((be_u32(entry, 0)?, be_u32(entry, 4)?)))
+        .collect())
+}
+
+fn parse_ctts(bytes: &[u8], ctts: Mp4Box) -> Result<Vec<(u32, i64)>, String> {
+    let version = mp4_box_payload(bytes, ctts).first().copied().unwrap_or(0);
+    Ok(mp4_table_entries(bytes, ctts, 8, 8)?
+        .filter_map(|entry| {
+            let samples = be_u32(entry, 0)?;
+            let raw = be_u32(entry, 4)?;
             let composition = if version == 1 { (raw as i32) as i64 } else { raw as i64 };
             Some((samples, composition))
         })
-        .collect()
+        .collect())
 }
 
-fn parse_stsc(bytes: &[u8], stsc: Mp4Box) -> Vec<(u32, u32)> {
-    let count = be_u32(bytes, stsc.payload_start + 4).unwrap_or(0) as usize;
-    (0..count)
-        .filter_map(|index| {
-            let offset = stsc.payload_start + 8 + index * 12;
-            Some((be_u32(bytes, offset)?, be_u32(bytes, offset + 4)?))
-        })
-        .collect()
+fn parse_stsc(bytes: &[u8], stsc: Mp4Box) -> Result<Vec<(u32, u32)>, String> {
+    Ok(mp4_table_entries(bytes, stsc, 8, 12)?
+        .filter_map(|entry| Some((be_u32(entry, 0)?, be_u32(entry, 4)?)))
+        .collect())
 }
 
-fn parse_stsz(bytes: &[u8], stsz: Mp4Box) -> Vec<u32> {
-    let sample_size = be_u32(bytes, stsz.payload_start + 4).unwrap_or(0);
-    let count = be_u32(bytes, stsz.payload_start + 8).unwrap_or(0) as usize;
-    if sample_size != 0 {
-        return vec![sample_size; count];
+fn parse_stsz(bytes: &[u8], stsz: Mp4Box, file_len: u64) -> Result<Vec<u32>, String> {
+    let payload = mp4_box_payload(bytes, stsz);
+    let (Some(sample_size), Some(count)) = (be_u32(payload, 4), be_u32(payload, 8)) else {
+        return Err("the stsz table is truncated".into());
+    };
+    if sample_size == 0 {
+        return Ok(mp4_table_entries(bytes, stsz, 12, 4)?
+            .filter_map(|entry| be_u32(entry, 0))
+            .collect());
     }
-    (0..count)
-        .filter_map(|index| be_u32(bytes, stsz.payload_start + 12 + index * 4))
-        .collect()
+    // One size for every sample leaves the count with no entries behind it. The samples themselves still have to
+    // fit in the file.
+    if u64::from(count) > file_len / u64::from(sample_size) {
+        return Err(format!(
+            "the stsz table declares {count} samples of size {sample_size}, more than the {file_len} bytes of the file can hold"
+        ));
+    }
+    Ok(vec![sample_size; count as usize])
 }
 
-fn parse_stco(bytes: &[u8], stco: Mp4Box) -> Vec<u64> {
-    let count = be_u32(bytes, stco.payload_start + 4).unwrap_or(0) as usize;
-    (0..count)
-        .filter_map(|index| be_u32(bytes, stco.payload_start + 8 + index * 4).map(u64::from))
-        .collect()
+fn parse_stco(bytes: &[u8], stco: Mp4Box) -> Result<Vec<u64>, String> {
+    Ok(mp4_table_entries(bytes, stco, 8, 4)?
+        .filter_map(|entry| be_u32(entry, 0).map(u64::from))
+        .collect())
 }
 
-fn parse_co64(bytes: &[u8], co64: Mp4Box) -> Vec<u64> {
-    let count = be_u32(bytes, co64.payload_start + 4).unwrap_or(0) as usize;
-    (0..count)
-        .filter_map(|index| be_u64(bytes, co64.payload_start + 8 + index * 8))
-        .collect()
+fn parse_co64(bytes: &[u8], co64: Mp4Box) -> Result<Vec<u64>, String> {
+    Ok(mp4_table_entries(bytes, co64, 8, 8)?
+        .filter_map(|entry| be_u64(entry, 0))
+        .collect())
 }
 
 fn build_mp4_sample_offsets(table: &Mp4SampleTable) -> Result<Vec<(u64, u32)>, String> {
@@ -1507,6 +1537,101 @@ mod tests {
         sample.extend_from_slice(b"payl");
         sample.push(b'A');
         assert_eq!(decode_mp4_sample("wvtt", &sample), vec!["A"]);
+    }
+
+    fn mp4_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut bytes = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+        bytes.extend_from_slice(kind);
+        bytes.extend_from_slice(payload);
+        bytes
+    }
+
+    fn be_words(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|word| word.to_be_bytes()).collect()
+    }
+
+    /// An MP4 with one tx3g subtitle track (id 1, 1000 units per second, one 2 s sample per chunk) whose `stsz` and
+    /// `stco` boxes have the given payloads.
+    fn mp4_with_subtitle_track(stsz: &[u32], stco: &[u32]) -> Vec<u8> {
+        let stbl = [
+            mp4_box(b"stsd", &[be_words(&[0, 1, 16]), b"tx3g".to_vec()].concat()),
+            mp4_box(b"stts", &be_words(&[0, 1, 1, 2000])),
+            mp4_box(b"stsc", &be_words(&[0, 1, 1, 1, 1])),
+            mp4_box(b"stsz", &be_words(stsz)),
+            mp4_box(b"stco", &be_words(stco)),
+        ]
+        .concat();
+        let mdia = [
+            mp4_box(b"mdhd", &[be_words(&[0, 0, 0, 1000, 0]), vec![0; 2]].concat()),
+            mp4_box(b"hdlr", &[be_words(&[0, 0]), b"sbtl".to_vec(), vec![0; 12]].concat()),
+            mp4_box(b"minf", &mp4_box(b"stbl", &stbl)),
+        ]
+        .concat();
+        let trak = [mp4_box(b"tkhd", &be_words(&[0, 0, 0, 1])), mp4_box(b"mdia", &mdia)].concat();
+        [mp4_box(b"ftyp", b"isom"), mp4_box(b"moov", &mp4_box(b"trak", &trak))].concat()
+    }
+
+    fn assert_mp4_subtitle_track_skipped(file: &[u8], reason: &str) {
+        assert_eq!(
+            inspect_video_bytes(file),
+            VideoInspection {
+                container: "mp4".into(),
+                duration_ms: None,
+                tracks: Vec::new(),
+                unsupported: Vec::new(),
+                warnings: vec![format!("Skipped MP4 subtitle track 1: {reason}")],
+            }
+        );
+    }
+
+    #[test]
+    fn reads_mp4_subtitle_sample_through_its_tables() {
+        let sample = [0_u8, 5, b'H', b'e', b'l', b'l', b'o'];
+        let sample_offset = mp4_with_subtitle_track(&[0, 0, 1, 7], &[0, 1, 0]).len() as u32;
+        let mut file = mp4_with_subtitle_track(&[0, 0, 1, 7], &[0, 1, sample_offset]);
+        file.extend_from_slice(&sample);
+
+        let inspection = inspect_video_bytes(&file);
+        assert_eq!(inspection.warnings, Vec::<String>::new());
+        assert_eq!(inspection.tracks.len(), 1);
+        assert_eq!(inspection.tracks[0].cues, vec![Cue { start_ms: 0, end_ms: 2000, text: "Hello".into() }]);
+    }
+
+    #[test]
+    fn reports_mp4_constant_sample_size_count_the_file_cannot_hold() {
+        let file = mp4_with_subtitle_track(&[0, 1, u32::MAX], &[0, 0]);
+        assert_mp4_subtitle_track_skipped(
+            &file,
+            &format!(
+                "the stsz table declares 4294967295 samples of size 1, more than the {} bytes of the file can hold",
+                file.len()
+            ),
+        );
+    }
+
+    #[test]
+    fn reports_mp4_sample_size_count_beyond_its_box() {
+        let file = mp4_with_subtitle_track(&[0, 0, u32::MAX], &[0, 0]);
+        assert_mp4_subtitle_track_skipped(&file, "the stsz table declares 4294967295 entries but its box holds only 0");
+    }
+
+    #[test]
+    fn reports_mp4_chunk_offset_count_beyond_its_box() {
+        let file = mp4_with_subtitle_track(&[0, 0, 0], &[0, u32::MAX, 7]);
+        assert_mp4_subtitle_track_skipped(&file, "the stco table declares 4294967295 entries but its box holds only 1");
+    }
+
+    #[test]
+    fn ignores_corrupt_sample_tables_of_mp4_tracks_it_does_not_read() {
+        // The file from issue #102: a track with no handler and no codec, and a stsz that declares 2^32 - 1 samples.
+        let stbl = mp4_box(b"stbl", &mp4_box(b"stsz", &be_words(&[0, 1, u32::MAX])));
+        let trak = mp4_box(b"trak", &mp4_box(b"mdia", &mp4_box(b"minf", &stbl)));
+        let file = [mp4_box(b"ftyp", b"isom"), mp4_box(b"moov", &trak)].concat();
+
+        let inspection = inspect_video_bytes(&file);
+        assert_eq!(inspection.container, "mp4");
+        assert!(inspection.tracks.is_empty());
+        assert_eq!(inspection.warnings, Vec::<String>::new());
     }
 
     #[test]
