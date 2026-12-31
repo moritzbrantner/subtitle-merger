@@ -4,9 +4,9 @@ use super::{
     Cue, EbmlElement, MatroskaTrackMeta, Mp4Box, SubtitleTrack, UnsupportedTrack, VideoInspection,
     build_mp4_sample_offsets, child_box, decode_matroska_subtitle, decode_mp4_sample,
     ebml_elements, ebml_float, ebml_uint, expand_mp4_timings, matroska_format, matroska_text_codec,
-    mp4_boxes, parse_hdlr, parse_matroska_tracks, parse_mdhd, parse_mp4_sample_table,
-    parse_mvhd_duration, parse_tkhd_id, push_json_string, read_ebml_vint, return_json, units_to_ms,
-    video_inspection_json,
+    mp4_boxes, parse_hdlr, parse_matroska_tracks, parse_mdhd, parse_mp4_sample_codec,
+    parse_mp4_sample_table, parse_mvhd_duration, parse_tkhd_id, push_json_string, read_ebml_vint,
+    return_json, units_to_ms, video_inspection_json,
 };
 
 const HEADER_READ_BYTES: u32 = 32;
@@ -394,7 +394,7 @@ impl RangeInspection {
             .into_iter()
             .filter(|item| &item.kind == b"trak")
         {
-            match plan_mp4_track(bytes, trak, tracks.len()) {
+            match plan_mp4_track(bytes, trak, tracks.len(), self.file_len) {
                 Ok(Some(Mp4PlannedTrack::Text { track, planned })) => {
                     tracks.push(track);
                     samples.extend(planned);
@@ -913,6 +913,7 @@ fn plan_mp4_track(
     bytes: &[u8],
     trak: Mp4Box,
     track_index: usize,
+    file_len: u64,
 ) -> Result<Option<Mp4PlannedTrack>, String> {
     let track_id = child_box(bytes, trak, b"tkhd")
         .and_then(|tkhd| parse_tkhd_id(bytes, tkhd))
@@ -932,8 +933,8 @@ fn plan_mp4_track(
     let Some(stbl) = child_box(bytes, minf, b"stbl") else {
         return Ok(None);
     };
-    let table = parse_mp4_sample_table(bytes, stbl);
-    let textual_codec = matches!(table.codec.as_str(), "tx3g" | "wvtt" | "stpp" | "text");
+    let codec = parse_mp4_sample_codec(bytes, stbl);
+    let textual_codec = matches!(codec.as_str(), "tx3g" | "wvtt" | "stpp" | "text");
     let subtitle_handler = matches!(handler.as_str(), "subt" | "sbtl" | "text" | "clcp");
     if !textual_codec && !subtitle_handler {
         return Ok(None);
@@ -955,10 +956,10 @@ fn plan_mp4_track(
         return Ok(Some(Mp4PlannedTrack::Unsupported(UnsupportedTrack {
             title,
             language,
-            codec: if table.codec.is_empty() {
+            codec: if codec.is_empty() {
                 "unknown".into()
             } else {
-                table.codec
+                codec
             },
             reason:
                 "This embedded subtitle codec is not text-decodable in the static browser build."
@@ -971,8 +972,9 @@ fn plan_mp4_track(
         ));
     }
 
-    let sample_offsets = build_mp4_sample_offsets(&table)
-        .map_err(|message| format!("Skipped MP4 subtitle track {track_id}: {message}"))?;
+    let skipped = |message: String| format!("Skipped MP4 subtitle track {track_id}: {message}");
+    let table = parse_mp4_sample_table(bytes, stbl, file_len).map_err(skipped)?;
+    let sample_offsets = build_mp4_sample_offsets(&table).map_err(skipped)?;
     let timings = expand_mp4_timings(&table, sample_offsets.len());
     let mut planned = Vec::with_capacity(sample_offsets.len());
     for (index, (offset, size)) in sample_offsets.into_iter().enumerate() {
@@ -996,12 +998,12 @@ fn plan_mp4_track(
             id: format!("embedded-mp4-{track_id}"),
             title,
             language,
-            format: match table.codec.as_str() {
+            format: match codec.as_str() {
                 "wvtt" => "webvtt".into(),
                 "stpp" => "ttml".into(),
                 _ => "text".into(),
             },
-            codec: table.codec,
+            codec,
             forced: false,
             cues: Vec::new(),
         },

@@ -12,6 +12,7 @@ import {
 import { Input } from '@moritzbrantner/ui/components/stable/input'
 import { Label } from '@moritzbrantner/ui/components/stable/label'
 import type { AppMessages } from './localization'
+import { restoreFileMenuFocus, useDialogKey } from './file-menu-dialog'
 import './VideoPathDialog.css'
 
 type VideoPathDialogProps = {
@@ -24,16 +25,6 @@ type VideoPathDialogProps = {
   onLoad: (path: string) => void
 }
 
-function restoreFileMenuFocus(event: Event) {
-  const fileButton = window.document.querySelector<HTMLElement>(
-    'button[aria-controls="file-menu"]',
-  )
-  if (!fileButton) { return }
-
-  event.preventDefault()
-  fileButton.focus()
-}
-
 export function VideoPathDialog({
   open,
   messages,
@@ -43,6 +34,7 @@ export function VideoPathDialog({
   onClose,
   onLoad,
 }: VideoPathDialogProps) {
+  const dialogKey = useDialogKey(open)
   const [path, setPath] = useState('')
   const [validationError, setValidationError] = useState<string>()
   const pathInputRef = useRef<HTMLInputElement>(null)
@@ -77,6 +69,7 @@ export function VideoPathDialog({
 
   return (
     <Dialog
+      key={dialogKey}
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) { onClose() }

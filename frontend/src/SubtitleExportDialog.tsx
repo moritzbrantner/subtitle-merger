@@ -21,6 +21,7 @@ import {
 import { downloadSubtitleExport, resolveExportTrackId } from './subtitle-export-ui'
 import type { SubtitleDocument } from './subtitle-session'
 
+import { restoreFileMenuFocus, useDialogKey } from './file-menu-dialog'
 import './SubtitleExportDialog.css'
 
 type SubtitleExportDialogProps = {
@@ -32,16 +33,6 @@ type SubtitleExportDialogProps = {
   onClose: () => void
 }
 
-function restoreFileMenuFocus(event: Event) {
-  const fileButton = window.document.querySelector<HTMLElement>('button[aria-controls="file-menu"]')
-  if (!fileButton) {
-    return
-  }
-
-  event.preventDefault()
-  fileButton.focus()
-}
-
 export function SubtitleExportDialog({
   open,
   document: subtitleDocument,
@@ -51,6 +42,7 @@ export function SubtitleExportDialog({
   onClose,
 }: SubtitleExportDialogProps) {
   const messages = getMessages(locale)
+  const dialogKey = useDialogKey(open)
   const tracks = useMemo(() => listEditableSubtitleTracks(subtitleDocument), [subtitleDocument])
   const [chosenTrack, setTrackId] = useState<string>()
   const trackId = resolveExportTrackId(tracks, chosenTrack ? [chosenTrack] : selectedTrackIds) ?? ''
@@ -83,6 +75,7 @@ export function SubtitleExportDialog({
 
   return (
     <Dialog
+      key={dialogKey}
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
