@@ -1,4 +1,5 @@
 use super::document::{DocumentFormat, SubtitleDocument, serialize_document};
+use super::webvtt_block::{WebVttBlockKind, webvtt_block_kind};
 use super::{decode_text, parse_timestamp};
 
 // Walk the original and canonical streams once, retaining comments, metadata,
@@ -151,8 +152,7 @@ fn timed_block_range(text: &str, target_index: usize, webvtt: bool) -> Option<(u
 }
 
 fn is_webvtt_metadata_block(block: &str) -> bool {
-    let block = block.trim_start();
-    block.starts_with("NOTE") || block.starts_with("STYLE") || block.starts_with("REGION")
+    webvtt_block_kind(block) != WebVttBlockKind::Cue
 }
 
 fn is_timing_line(line: &str) -> bool {
@@ -306,6 +306,60 @@ mod tests {
 
         assert!(hello < world && world < note && note < later);
         assert_eq!(parse_document(output.as_bytes()).cues.len(), 3);
+    }
+
+    const KEYWORD_PREFIXED_SOURCE: &[u8] = b"WEBVTT\n\nNOTE real comment\n\nNOTES-1\n00:00:01.000 --> 00:00:02.000\nHello\n\nSTYLED\n00:00:03.000 --> 00:00:05.000 line:80%\nWorldAgain\n\nREGION5\n00:00:06.000 --> 00:00:07.000\nThird\n\n";
+
+    #[test]
+    fn rewrite_keeps_webvtt_keyword_prefixed_identifiers_as_cues() {
+        let mut document = parse_document(KEYWORD_PREFIXED_SOURCE);
+        assert_eq!(document.cues.len(), 3);
+        document.cues[1].start_ms = 3_250;
+        document.cues[1].raw_text = "Edited".into();
+        document.cues[1].text = "Edited".into();
+
+        let output = serialize_changed_cues(KEYWORD_PREFIXED_SOURCE, &document, &[1]).unwrap();
+
+        assert_eq!(
+            output,
+            "WEBVTT\n\nNOTE real comment\n\nNOTES-1\n00:00:01.000 --> 00:00:02.000\nHello\n\nSTYLED\n00:00:03.250 --> 00:00:05.000 line:80%\nEdited\n\nREGION5\n00:00:06.000 --> 00:00:07.000\nThird\n\n"
+        );
+        assert_eq!(parse_document(output.as_bytes()).cues, document.cues);
+    }
+
+    #[test]
+    fn split_and_merge_locate_webvtt_keyword_prefixed_identifiers() {
+        let original = parse_document(KEYWORD_PREFIXED_SOURCE);
+        let mut split = original.clone();
+        let mut second = split.cues[1].clone();
+        split.cues[1].end_ms = 4_000;
+        split.cues[1].raw_text = "World".into();
+        split.cues[1].text = "World".into();
+        second.start_ms = 4_000;
+        second.identifier = None;
+        second.raw_text = "Again".into();
+        second.text = "Again".into();
+        split.cues.insert(2, second);
+
+        let output = serialize_split_document(KEYWORD_PREFIXED_SOURCE, &split, 1).unwrap();
+
+        assert_eq!(
+            output,
+            "WEBVTT\n\nNOTE real comment\n\nNOTES-1\n00:00:01.000 --> 00:00:02.000\nHello\n\nSTYLED\n00:00:03.000 --> 00:00:04.000 line:80%\nWorld\n\n00:00:04.000 --> 00:00:05.000 line:80%\nAgain\n\nREGION5\n00:00:06.000 --> 00:00:07.000\nThird\n\n"
+        );
+
+        let mut merged = original.clone();
+        merged.cues[0].end_ms = 5_000;
+        merged.cues[0].raw_text = "Hello\nWorldAgain".into();
+        merged.cues[0].text = "Hello\nWorldAgain".into();
+        merged.cues.remove(1);
+
+        let output = serialize_merged_document(KEYWORD_PREFIXED_SOURCE, &merged, 0).unwrap();
+
+        assert_eq!(
+            output,
+            "WEBVTT\n\nNOTE real comment\n\nNOTES-1\n00:00:01.000 --> 00:00:05.000\nHello\nWorldAgain\n\nREGION5\n00:00:06.000 --> 00:00:07.000\nThird\n\n"
+        );
     }
 
     #[test]

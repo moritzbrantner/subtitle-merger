@@ -16,3 +16,5 @@ mod merge;
 // Browser-local transcription reuses the range pull protocol for encoded audio demux.
 mod audio_demux;
 mod range_inspection;
+// One reading of which WebVTT blocks are comments, styles and regions, shared by every parser and rewriter.
+mod webvtt_block;
