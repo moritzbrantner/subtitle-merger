@@ -112,6 +112,7 @@ export function SubtitlePanel({
           time={time}
           edit={editor.edit}
           editTrack={editor.editTrack}
+          removeLines={(rows) => editor.removeLines(track.id, rows)}
           changeSpeaker={editor.changeSpeaker}
           seek={editor.setCurrentTimeMs}
         >

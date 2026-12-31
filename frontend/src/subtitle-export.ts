@@ -115,8 +115,8 @@ function normalizedCues(cues: ExportCue[]) {
     )
 }
 
-function srtCueText(cue: ExportCue): string {
-  return cue.actor ? `${cue.actor}: ${cue.text}` : cue.text
+function srtCueText(cue: ExportCue, speakerNames: boolean): string {
+  return speakerNames && cue.actor ? `${cue.actor}: ${cue.text}` : cue.text
 }
 
 function webVttVoice(value: string): string {
@@ -127,12 +127,12 @@ function webVttCueText(cue: ExportCue): string {
   return cue.actor ? `<v ${webVttVoice(cue.actor)}>${cue.text}` : cue.text
 }
 
-function serializeSrt(cues: ExportCue[]): string {
+function serializeSrt(cues: ExportCue[], speakerNames: boolean): string {
   return (
     normalizedCues(cues)
       .map(
         (cue, index) =>
-          `${index + 1}\n${timestamp(cue.startMs, ',')} --> ${timestamp(cue.endMs, ',')}\n${srtCueText(cue)}`,
+          `${index + 1}\n${timestamp(cue.startMs, ',')} --> ${timestamp(cue.endMs, ',')}\n${srtCueText(cue, speakerNames)}`,
       )
       .join('\n\n') + '\n'
   )
@@ -161,7 +161,7 @@ function safeFilenamePart(value: string): string {
 
 export function listEditableSubtitleTracks(
   document: SubtitleDocument,
-): Array<{ id: string; label: string; language?: string }> {
+): Array<{ id: string; label: string; language?: string; hasSpeakers: boolean }> {
   return document.tracks.flatMap((track) => {
     const items = track.items.filter(isEditableSubtitleItem)
 
@@ -174,6 +174,7 @@ export function listEditableSubtitleTracks(
         id: track.id,
         label: track.label,
         language: items.find((item) => item.data.language)?.data.language,
+        hasSpeakers: items.some((item) => item.data.cues.some((cue) => cue.actor?.trim())),
       },
     ]
   })
@@ -190,6 +191,8 @@ export function exportSubtitleTrack(
   trackId: string,
   format: SubtitleExportFormat,
   fileStem?: string,
+  /** SRT can only store a name as part of the visible text. The other formats keep names apart. */
+  srtSpeakerNames = false,
 ): SubtitleExport {
   const track = subtitleData(document, trackId)
   const languageSuffix = track.language ? `-${safeFilenamePart(track.language)}` : ''
@@ -207,7 +210,7 @@ export function exportSubtitleTrack(
       return {
         filename: `${stem}.srt`,
         mimeType: 'application/x-subrip;charset=utf-8',
-        text: serializeSrt(track.cues),
+        text: serializeSrt(track.cues, srtSpeakerNames),
       }
     case 'webvtt':
       return {

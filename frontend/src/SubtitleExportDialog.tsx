@@ -57,9 +57,11 @@ export function SubtitleExportDialog({
   const [format, setFormat] = useState<SubtitleExportFormat>('srt')
   // A typed name belongs to one track. Another track starts from its own language again.
   const [typedName, setTypedName] = useState<{ trackId: string; name: string }>()
-  const language = tracks.find((track) => track.id === trackId)?.language
+  const track = tracks.find((candidate) => candidate.id === trackId)
+  const language = track?.language
   const suggestedName = subtitleFileStem(mediaStem, language)
   const name = typedName?.trackId === trackId ? typedName.name : suggestedName
+  const [speakerNames, setSpeakerNames] = useState(false)
   const [error, setError] = useState<string>()
   const trackSelectRef = useRef<HTMLSelectElement>(null)
   function exportTrack() {
@@ -70,7 +72,9 @@ export function SubtitleExportDialog({
 
     try {
       const fileStem = name.trim() || suggestedName
-      downloadSubtitleExport(exportSubtitleTrack(subtitleDocument, trackId, format, fileStem))
+      downloadSubtitleExport(
+        exportSubtitleTrack(subtitleDocument, trackId, format, fileStem, speakerNames),
+      )
       onClose()
     } catch (exportError) {
       setError(exportError instanceof Error ? exportError.message : messages.exportFailed)
@@ -167,6 +171,17 @@ export function SubtitleExportDialog({
                 ASS
               </label>
             </fieldset>
+
+            {format === 'srt' && track?.hasSpeakers && (
+              <label className="subtitle-export-speakers">
+                <input
+                  type="checkbox"
+                  checked={speakerNames}
+                  onChange={(event) => setSpeakerNames(event.currentTarget.checked)}
+                />
+                {messages.exportSpeakerNames}
+              </label>
+            )}
 
             <div className="subtitle-export-field">
               <Label htmlFor="subtitle-export-name">{messages.fileName}</Label>

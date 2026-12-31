@@ -154,3 +154,23 @@ export function removeLines(track: Track, rows: CueRowRef[]) {
   if (!rows.length || track.locked || rows.some((row) => row.item.locked)) return track
   return rewriteCues(track, new Map(rows.map((row) => [address(row), []])))
 }
+
+const spanOf = ({ item, cue }: CueRowRef) =>
+  `${item.startMs + cue.startMs}-${item.startMs + cue.endMs}`
+
+/** Removes lines and their translations, which are the lines with the same times in other tracks. */
+export function removeLinesInAllTracks(tracks: Track[], trackId: string, rows: CueRowRef[]) {
+  const spans = new Set(rows.map(spanOf))
+  return tracks.map((track) => {
+    if (track.id === trackId) return removeLines(track, rows)
+    const translated = track.items.flatMap((item) =>
+      item.data?.mediaType === 'text' && !item.locked
+        ? (item.data.cues ?? []).map((cue, index) => ({ item, cue, index }))
+        : [],
+    )
+    return removeLines(
+      track,
+      translated.filter((row) => spans.has(spanOf(row))),
+    )
+  })
+}

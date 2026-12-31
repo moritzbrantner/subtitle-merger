@@ -9,7 +9,7 @@ axum = { version = "0.8", features = ["multipart"] }
 async-stream = "0.3"
 dirs = "6"
 futures-util = "0.3"
-native-whisperx = { git = "https://github.com/moritzbrantner/native-whisperx", rev = "a99544a522a0ae507b58022ef3f77b9889ac043f", version = "=0.1.14", default-features = false, features = ["native", "media-decode", "translation", "diarization"] }
+native-whisperx = { git = "https://github.com/moritzbrantner/native-whisperx", rev = "d0d3f646aa103007643b3d53d3cc7069df45239a", version = "=0.1.14", default-features = false, features = ["native", "media-decode", "translation", "diarization"] }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -22,5 +22,5 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 http-body-util = "=0.1.5"
-serde_json = "=1.0.157"
+serde_json = "=1.0.158"
 tower = { version = "=0.5.3", features = ["util"] }

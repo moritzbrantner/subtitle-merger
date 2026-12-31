@@ -80,6 +80,14 @@
   font-size: 0.88rem;
 }
 
+.subtitle-export-speakers {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--foreground);
+  font-size: 0.88rem;
+}
+
 .subtitle-export-fields legend {
   padding: 0 6px;
   color: var(--muted-foreground);

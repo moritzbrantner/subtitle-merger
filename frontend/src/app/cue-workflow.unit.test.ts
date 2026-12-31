@@ -15,7 +15,7 @@ import { exportSubtitleTrack } from '../subtitle-export'
 import { getActiveSubtitlePreviewCues } from '../subtitle-preview'
 import { buildSubtitleSession } from '../subtitle-session'
 import { importCaptions } from '../video-load'
-import { manualTrack, removeLines, splitLine } from './cue-edit'
+import { manualTrack, removeLines, removeLinesInAllTracks, splitLine } from './cue-edit'
 
 const lines = [
   { startMs: 150, endMs: 400, text: 'One' },
@@ -136,4 +136,26 @@ it('removes only the chosen lines and respects locked tracks', () => {
   })
   const locked = { ...track, locked: true }
   expect(removeLines(locked, rows)).toBe(locked)
+})
+it('removes the translations of removed lines and keeps other lines', () => {
+  const [source, translation, other, locked] = [0, 0, 50, 0].map((shiftMs, index) => {
+    const asset = manualTrack('Track ' + index, 5000, 0)
+    asset.data!.cues = [0, 1000, 2000].map((startMs, i) => ({
+      startMs: startMs + shiftMs,
+      endMs: startMs + 900,
+      text: 'Line ' + i,
+    }))
+    const track = buildSubtitleSession(5000, [asset]).document.tracks[0]!
+    return { ...track, id: 'track-' + index, locked: index === 3 }
+  })
+  const item = source!.items[0]!
+  if (item.data?.mediaType !== 'text') throw new Error('Expected subtitle clip')
+  const rows = item.data.cues!.map((cue, index) => ({ item, cue, index })).slice(1)
+  const tracks = [source!, translation!, other!, locked!]
+  const result = removeLinesInAllTracks(tracks, source!.id, rows)
+  for (const track of result.slice(0, 2)) {
+    expect(track.items[0]!.data).toMatchObject({ cues: [{ text: 'Line 0' }] })
+  }
+  expect(result[2]).toBe(other)
+  expect(result[3]).toBe(locked)
 })
