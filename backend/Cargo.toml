@@ -22,5 +22,5 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 http-body-util = "=0.1.5"
-serde_json = "=1.0.157"
+serde_json = "=1.0.158"
 tower = { version = "=0.5.3", features = ["util"] }
