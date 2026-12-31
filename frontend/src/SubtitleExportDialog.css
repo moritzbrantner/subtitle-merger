@@ -34,7 +34,8 @@
   gap: 7px;
 }
 
-.subtitle-export-fields select {
+.subtitle-export-fields select,
+.subtitle-export-name input {
   min-height: var(--ui-input-height, 2.375rem);
   padding: 0 var(--ui-input-padding-x, 0.75rem);
   border: 1px solid var(--input);
@@ -44,10 +45,27 @@
   font: inherit;
 }
 
-.subtitle-export-fields select:focus-visible {
+.subtitle-export-fields select:focus-visible,
+.subtitle-export-name input:focus-visible {
   border-color: var(--ring);
   outline: var(--ui-focus-ring-width, 3px) solid color-mix(in oklab, var(--ring) 50%, transparent);
   outline-offset: 0;
+}
+
+.subtitle-export-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.subtitle-export-name input {
+  flex: 1;
+  min-width: 0;
+}
+
+.subtitle-export-field small,
+.subtitle-export-name span {
+  color: var(--muted-foreground);
 }
 
 .subtitle-export-fields fieldset {
@@ -58,6 +76,14 @@
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--ui-radius-control);
+  color: var(--foreground);
+  font-size: 0.88rem;
+}
+
+.subtitle-export-speakers {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   color: var(--foreground);
   font-size: 0.88rem;
 }

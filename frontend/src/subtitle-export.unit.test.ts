@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { readAssPresentation } from '../../site/shared/ass-presentation'
 import { defaultStyle } from '../../site/shared/subtitle-style'
-import { exportSubtitleTrack, listEditableSubtitleTracks } from './subtitle-export'
+import { exportSubtitleTrack, listEditableSubtitleTracks, subtitleFileStem } from './subtitle-export'
 import { buildSubtitleSession, type SubtitleAsset, type TimelineItemData } from './subtitle-session'
 
 type EditableTextData = TimelineTextItemData & { cues: TimelineTextCue[] }
@@ -103,9 +103,19 @@ describe('subtitle export', () => {
     expect(exported.text).toContain('3\n00:00:05,000 --> 00:00:05,500\nCopied subtitle')
   })
 
-  it('preserves speaker labels in SRT without putting them in the filename', () => {
+  it('writes speaker names into SRT text only on request', () => {
     const current = speakerSession()
-    const exported = exportSubtitleTrack(current.document, 'subtitle-generated-en', 'srt')
+    const plain = exportSubtitleTrack(current.document, 'subtitle-generated-en', 'srt')
+    expect(plain.text).toContain('\nHello there\n')
+    expect(plain.text).not.toContain('SPEAKER_')
+
+    const exported = exportSubtitleTrack(
+      current.document,
+      'subtitle-generated-en',
+      'srt',
+      undefined,
+      true,
+    )
 
     expect(exported.filename).toBe('subtitles-en.srt')
     expect(exported.text).toContain('SPEAKER_00: Hello there')
@@ -153,7 +163,7 @@ describe('subtitle export', () => {
       },
     })
 
-    const exported = exportSubtitleTrack(current.document, track.id, 'srt')
+    const exported = exportSubtitleTrack(current.document, track.id, 'srt', undefined, true)
 
     expect(exported.text).toContain('1\n00:00:01,250 --> 00:00:02,500\nSPEAKER_00: Edited hello')
     expect(exported.text).toContain('3\n00:00:05,000 --> 00:00:05,500\nSPEAKER_01: Copied reply')
@@ -181,7 +191,7 @@ describe('subtitle export', () => {
     })
 
     expect(listEditableSubtitleTracks(withAudio.document)).toEqual([
-      { id: 'subtitle-generated-de', label: 'Translation', language: 'de' },
+      { id: 'subtitle-generated-de', label: 'Translation', language: 'de', hasSpeakers: false },
     ])
   })
 
@@ -238,4 +248,13 @@ it('keeps ASS colors, explicit off flags, position, layer, actor and short cues'
   })
   expect(parsed.cue(1).style).toEqual({})
   expect(exportSubtitleTrack(document, track.id, 'srt').text).not.toContain('\\bord')
+})
+
+it('names files after the video with a language suffix, keeping its exact spelling', () => {
+  expect(subtitleFileStem('Über uns (2024) v1.2', 'de')).toBe('Über uns (2024) v1.2.de')
+  expect(subtitleFileStem('movie', 'und')).toBe('movie')
+  expect(subtitleFileStem('movie')).toBe('movie')
+  const { document } = session()
+  const exported = exportSubtitleTrack(document, 'subtitle-generated-de', 'webvtt', 'movie.de')
+  expect(exported.filename).toBe('movie.de.vtt')
 })

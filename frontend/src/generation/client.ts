@@ -21,14 +21,16 @@ export const whisperModels = ['tiny', 'base', 'small', 'medium', 'large-v3'] as 
 export type GenerationSettings = {
   sourceLanguage: string
   targetLanguages: string[]
-  model: (typeof whisperModels)[number]
+  model: WhisperModel
   alignment: boolean
   diarize: boolean
+  speakerModel?: string
   speakerCount?: number
 }
 
 export type StartSubtitleGenerationOptions = Partial<GenerationSettings> & {
   video: GenerationVideo
+  durationMs?: number
   signal?: AbortSignal
 }
 
@@ -36,8 +38,11 @@ export type SubtitleJobSubscription = {
   close: () => void
 }
 
+export type WhisperModel = (typeof whisperModels)[number]
+
 export type GenerationPreflight = {
   ready: boolean
+  unavailableReason?: string
   cacheDir: string
   modelDownloadsAutomatic: boolean
   diarizationAvailable: boolean
@@ -131,6 +136,7 @@ export function parseSubtitleJob(value: unknown): SubtitleJob {
     state: readJobState(value),
     phase: readJobPhase(value),
     progress: readNumber(value, 'progress'),
+    percent: value.percent === undefined ? undefined : readNumber(value, 'percent'),
     message: readString(value, 'message'),
     sourceTrack: parseTrack(value.sourceTrack),
     translationTrack: parseTrack(value.translationTrack),

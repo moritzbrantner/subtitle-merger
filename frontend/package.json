@@ -13,9 +13,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@moenarch/editor-core": "github:moritzbrantner/editor-core#982ece206f538ee8cc708c2964828fa3300f8ad4",
-    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#757aa225a5e32f21f30ce1d730428ed7ceba6511",
-    "@moritzbrantner/ui": "github:moritzbrantner/ui#6f7ee49ea747688bb3463a64cd981077974195b8",
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#8f04c397b79c033b745f7d929948049eee5e9e10",
+    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#573031e1aabf8281c583aa423fb036ffda2d11fd",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#4478b4a27929d96b8c1864589584e9a177f648e9",
     "lucide-react": "1.96.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
@@ -28,7 +28,7 @@
     "@vitejs/plugin-react": "6.4.0",
     "oxlint": "1.99.0",
     "typescript": "6.0.3",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "vitest": "4.1.12"
   }
 }

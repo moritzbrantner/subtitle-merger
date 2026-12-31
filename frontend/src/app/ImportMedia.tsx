@@ -1,6 +1,7 @@
 import { FolderOpen, LaptopMinimal, LoaderCircle, Upload } from 'lucide-react'
 
 import type { AppMessages } from '../localization'
+import { platform } from '../platform'
 
 function MediaArtwork() {
   return (
@@ -68,10 +69,12 @@ export function ImportMedia({ messages, loading, onBrowse, onPath, onCancel }: P
               {messages.cancel}
             </button>
           ) : (
-            <button className="secondary" onClick={onPath}>
-              <FolderOpen />
-              {messages.byPath}
-            </button>
+            platform.opensPaths && (
+              <button className="secondary" onClick={onPath}>
+                <FolderOpen />
+                {messages.byPath}
+              </button>
+            )
           )}
         </div>
         <small>MP4 · MOV · WebM · MKV · MP3 · WAV · FLAC · M4A</small>
@@ -80,6 +83,11 @@ export function ImportMedia({ messages, loading, onBrowse, onPath, onCancel }: P
         <LaptopMinimal size={16} />
         {messages.local}
       </p>
+      {platform.mergeToolUrl && (
+        <a className="local-hint" href={platform.mergeToolUrl}>
+          {messages.mergeTool}
+        </a>
+      )}
     </section>
   )
 }

@@ -156,7 +156,15 @@ export async function requestVideoLoad(
   return parseVideoLoadResponse(value)
 }
 
-function toTimelineTextFormat(format: string): TimelineTextFormat | undefined {
+export function releaseMedia(media: LoadedVideo) {
+  // Only imported media carries an audio URL; media opened by path is not owned by the editor.
+  if (!media.audioUrl) { return }
+  void fetch('/api/media/' + encodeURIComponent(media.id), {
+    method: 'DELETE', keepalive: true,
+  }).catch((error) => console.warn('Media cleanup failed', error))
+}
+
+export function toTimelineTextFormat(format: string): TimelineTextFormat | undefined {
   switch (format) {
     case 'ass':
     case 'ssa':
@@ -222,6 +230,15 @@ export function importCaptions(file: File, text: string, durationMs: number) {
   return result.asset
 }
 
+const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' })
+
+/** Reads "de" from "movie.de.srt" or "movie.de.forced.srt", but nothing from "movie.cut.srt". */
+export function filenameLanguage(filename: string) {
+  const [, ...parts] = filename.toLowerCase().split('.').slice(0, -1)
+  const suffixes = parts.slice(-2).reverse()
+  return suffixes.find((part) => /^[a-z]{2,3}(-[a-z]{2,4})?$/.test(part) && languageNames.of(part))
+}
+
 function parseSubtitleAsset(
   subtitle: LoadedSubtitle,
   text: string,
@@ -247,6 +264,7 @@ function parseSubtitleAsset(
     const data: TimelineTextItemData = {
       mediaType: 'text',
       format: parsed.format,
+      language: filenameLanguage(subtitle.filename),
       text,
       cues: parsed.cues,
       styles: parsed.styles,

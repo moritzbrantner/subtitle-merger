@@ -18,6 +18,7 @@ type ReferenceVideoPreviewProps = {
   onTransportChange: (state: TimelineWorkbenchTransportState) => void
   document: SubtitleDocument
   activeTrackId?: string
+  hiddenTrackIds: string[]
   currentTimeMs: number
   transportState: TimelineWorkbenchTransportState
   messages: AppMessages
@@ -124,6 +125,7 @@ export function ReferenceVideoPreview({
   onCurrentTimeChange,
   document,
   activeTrackId,
+  hiddenTrackIds,
   currentTimeMs,
   transportState,
   messages,
@@ -140,9 +142,11 @@ export function ReferenceVideoPreview({
     if (monitorMode === 'off') {
       return []
     }
-    const cues = getActiveSubtitlePreviewCues(document, currentTimeMs)
+    const cues = getActiveSubtitlePreviewCues(document, currentTimeMs).filter(
+      (cue) => !hiddenTrackIds.includes(cue.trackId),
+    )
     return monitorMode === 'all' ? cues : cues.filter((cue) => cue.trackId === activeTrackId)
-  }, [activeTrackId, currentTimeMs, document, monitorMode])
+  }, [activeTrackId, currentTimeMs, document, hiddenTrackIds, monitorMode])
 
   const updateRenderedVideoSize = useCallback(() => {
     const stage = stageRef.current

@@ -1,6 +1,10 @@
 # Subtitle Editor
 
-Edit subtitles against a local audio or video recording, generate and translate timed speech, and export the selected track. The local application uses Rust, React and Native WhisperX. The separate [static browser site](#static-browser-site) uses WebAssembly and WebGPU.
+Edit subtitles against a local audio or video recording, generate and translate timed speech, and export the selected track. 
+
+**[Open the editor in your browser](https://moritzbrantner.github.io/subtitle-merger/)**. It needs no installation and your media stays on your device. Generating subtitles there needs WebGPU, which current desktop Chrome and Edge usually offer.
+
+Run the local application below for larger models, word alignment and more file formats. It uses Rust, React and Native WhisperX. See [static browser site](#static-browser-site) for how the online version is built.
 
 ## Start the local application
 
@@ -19,7 +23,7 @@ This installs the pinned frontend dependencies, reuses working FFmpeg/ffprobe fr
 3. You can also **Start manually**, **Import subtitles**, or drop one or more subtitle files onto an open recording. New tracks keep your existing edits. Silent media supports manual editing and import.
 4. Drag either divider or focus it and use the arrow keys. Use the monitor selector to compare all tracks, isolate the selected track, or hide subtitles. Search the cue list and disable **Follow playhead** when inspecting another section.
 5. Edit text and timing directly. Type `mm:ss.sss` or `hh:mm:ss.sss`, press Enter to commit, or Escape to discard. Up and Down nudge by 1 ms, or 100 ms with Shift. Comma and period step backward and forward at the average video frame rate, or by 10 ms without frame-rate data. Variable-rate footage can land between actual frame boundaries. The buttons beside the cue times set its start or end at the playhead.
-6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT, WebVTT or ASS. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
+6. Use **Undo** and **Redo** for edits. Set timeline zoom in pixels per second or use **Fit timeline**. **Export** downloads one track as SRT, WebVTT or ASS. The file is named after the media with the track’s language, such as `movie.de.srt`. Put it in the same folder as the video and media players load it automatically. Export each track you want to keep before replacing the media or closing the tab. Edits live in memory.
 
 ### History and subtitle styles in both editors
 
@@ -33,11 +37,15 @@ The shared style controls, preview rules and ASS conversions live in site/shared
 
 ### Editing a track
 
+The bar above the timeline lists every subtitle track. Click a name to edit that track and the eye to hide it from the preview. Hidden tracks stay in the timeline and can still be exported. While the lock is on, the timeline changes only the track you are editing: the first press on a clip of another track chooses that track. Turn the lock off to move several tracks together.
+
 Use **Edit cues** (scissors in the local editor). Press **Ctrl/⌘ F** to find text, **Ctrl/⌘ H** to open replacement, or **Alt ↑ / ↓** to jump between cues. The previous and next buttons cycle through matching lines when a query is active. The cue number is editable. Search uses literal text and has a case toggle. Replace one cue or all matching cues in the selected track. You can undo the entire operation at once.
 
 Place the playhead inside a cue and set the text cursor where you want the new line to begin. **Split at playhead** uses the nearest word break when the cursor is at an edge. **Merge next** keeps the first cue’s presentation. In the local text box, **Ctrl/⌘ Enter** splits and **Ctrl/⌘ Shift Enter** merges inside the same timeline clip. For a merged line with two speakers, check the speaker label afterwards.
 
 **Shift track** changes every source time on that track by a signed number of milliseconds. In the browser version the separate preview offset still applies on top. **Fix overlaps** trims each earlier line to the next distinct start. Review that count before applying it to intentional overlaps. Both commands affect the entire selected track, even with a search active. Browser document edits require a subtitle source and saved drafts.
+
+Whisper can get stuck and repeat itself. The subtitle editor marks wording that comes back at least three times in a row, including loops of up to four lines, in generated and imported tracks. **Keep first** removes the later copies in one undoable step, together with the lines that have exactly the same times in other unlocked tracks, such as translations. **Keep all** hides the mark for real repetition such as a chorus. Each track is checked separately. Repetition inside a single line is not detected, and the merge tool does not show this notice. The detection lives in `repeatedRuns` in `site/shared/cue-tools.ts`.
 
 ### Cue effects
 
@@ -57,11 +65,21 @@ The browser streams each dropped file once to the local backend. The default lim
 
 Enable **Identify speakers** for local diarization. Leave **Speaker count** on Auto or choose an expected count from 1 to 32. The native spectral detector estimates which voice is speaking. It can split one person into multiple labels or group different people together. It does not identify people by name or save a voice library.
 
-Open **Speaker index** beside the cue search field to see cue counts, assign a name to an unlabelled cue or rename a speaker across the selected track. Press Enter to apply or Escape to discard. Clear a cue’s speaker field to remove its label. Each track can be edited independently. SRT exports prefix the text with the name and WebVTT exports use voice annotations.
+Open **Speaker index** beside the cue search field to see cue counts, assign a name to an unlabelled cue or rename a speaker across the selected track. Press Enter to apply or Escape to discard. Clear a cue’s speaker field to remove its label. Each track can be edited independently. WebVTT and ASS exports store names apart from the text. SRT has no place for them, so names appear in front of the text only when you select **Write speaker names in front of the text** while exporting.
 
 API clients can submit `model`, `alignment`, `diarize`, optional `speakerCount` and repeated `targetLanguage` fields with the existing media ID. The first successful translation remains in `translationTrack` and any others appear in `additionalTranslationTracks`, in request order. Add supported choices to the generation form and backend validation together, then exercise the same generation and export flow.
 
-The static GitHub Pages app can generate a transcription-only source track through the pinned browser WebGPU adapter also consumed by Native WhisperX. Browser generation has no server, Python, or CPU fallback; use `bun start` for alignment, translation, and the full host-native generation workflow.
+The online editor generates subtitles with Whisper Tiny, Base or Small through the pinned browser WebGPU adapter also consumed by Native WhisperX. It has no server, Python or CPU fallback. Use `bun start` for larger models and the full host-native generation workflow.
+
+Online translation uses Helsinki-NLP OPUS-MT models between English, German, French, Spanish and Dutch. Desktop Chrome adds the other languages with its built-in translator. OPUS-MT can invent text for one- or two-word lines, so review those.
+
+While subtitles are generated, the panel lists the steps with their elapsed time. Transcription, alignment, speaker detection and translation also show how much is done and estimate the time left. Loading models and reading the media cannot be measured. Model downloads show a percentage only online.
+
+**Word alignment** moves every line to its spoken words. Online it is off by default, because the model for English is a download of up to 0.4 GB and the one for another language up to 1.3 GB. It supports every spoken language in the list. After a run, the editor names lines whose words barely match the sound. Whisper may have misheard or invented those. To add a language, add a character-based wav2vec2 ONNX model to `site/public/alignment-worker.js`.
+
+The local application aligns every language with the English model, which also placed German test speech within a tenth of a second. With word alignment, it divides long passages into lines of at most 84 characters or seven seconds, at pauses, sentence ends and speaker changes. The rules live in `backend/src/generation/lines.rs`. It does not list doubtful lines.
+
+To identify speakers online, enable **Identify speakers** and choose a **Speaker model**. **pyannote 3.1** works right away. For **pyannote community-1**, accept its [terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and paste a Hugging Face token with read access. The token goes only to Hugging Face and is not saved. The browser keeps the model, so you need the token once. That model accepts recordings of up to one hour. A line without a speaker means that no voice was found there, which often reveals text that Whisper invented during silence.
 
 ### Startup options and troubleshooting
 
@@ -77,8 +95,8 @@ For a failed download, fix the reported network, permissions or disk-space issue
 
 ```text
 backend/    Rust API service and generation integration
-frontend/   React + TypeScript Vite editor
-site/       Static Next.js GitHub Pages application
+frontend/   React + TypeScript Vite editor, for the local app and GitHub Pages
+site/       Static Next.js merge tool, published at merge/
 web-wasm/   Dependency-free Rust browser core compiled to WebAssembly
 e2e/        Browser acceptance workflows
 docs/       ADRs and development notes
@@ -106,7 +124,9 @@ Host-native development is intentional because the application uses a native fil
 
 ### Static browser site
 
-The static `site/` application has its own dependency install. Install the browser target once, then build the Rust WebAssembly asset and start Next.js:
+GitHub Pages serves the editor from `frontend/` at the root and the merge tool from `site/` at `merge/`. `frontend/src/platform.ts` selects the local backend or the browser implementation in `frontend/src/browser/`. A new host-dependent feature goes into that contract and both implementations. The [publishing decision](docs/adr/0007-publish-the-editor-on-pages.md) lists the differences.
+
+The merge tool has its own dependency install. Install the browser target once, then build the Rust WebAssembly asset and start Next.js:
 
 ```sh
 bun install --cwd site
@@ -118,20 +138,22 @@ bun run --cwd site dev
 
 The static site accepts one Reference Video plus multiple SRT, WebVTT, ASS, or SSA files. It can also generate a timed source Subtitle Track from the Reference Video when WebGPU and browser media decoding are available. The generation path pins the same `audio-analysis-transcription-wasm` browser capability currently consumed by Native WhisperX, while Rust/WASM remains authoritative for subtitle serialization, parsing, editing, merging, and embedded-track extraction. Supported embedded text codecs are extracted into ordinary browser-local Subtitle Tracks; bitmap codecs such as PGS and VobSub are reported explicitly rather than silently ignored.
 
-The browser transcription path is fully browser-local without rereading the whole video into one buffer. Rust/WASM owns container demux planning and requests bounded `File.slice()` ranges; the dedicated browser worker currently emits MP4/MOV AAC or Matroska/WebM Opus packets to WebCodecs `AudioDecoder`. Decoded `AudioData` is passed to `audio-analysis`, which owns continuous downmix/resampling to 16 kHz mono, bounded Whisper backpressure, the reviewed Tiny/Base/Small model catalog, browser model caching, WebGPU pipeline lifecycle, and inference. Range acquisition pauses while decode/inference drains, so slow inference cannot create the old real-time capture backlog. There is no application-server, Python, CPU-inference, whole-video `arrayBuffer()`, or MediaStream fallback on the Pages surface; unsupported containers/codecs and owning-layer failures are reported explicitly.
+The browser transcription path is fully browser-local without rereading the whole video into one buffer. Rust/WASM owns container demux planning and requests bounded `File.slice()` ranges; the dedicated browser worker currently emits MP4/MOV AAC or Matroska/WebM Opus packets to WebCodecs `AudioDecoder`. Decoded `AudioData` is passed to `audio-analysis`, which owns continuous downmix/resampling to 16 kHz mono, bounded Whisper backpressure, the reviewed Tiny/Base/Small model catalog, browser model caching, WebGPU pipeline lifecycle, and inference. Range acquisition pauses while decode/inference drains, so slow inference cannot create the old real-time capture backlog. Other formats the browser can decode, such as WAV, MP3 and FLAC, are decoded in memory by the page, up to 512 MB. There is no application-server, Python, CPU-inference or MediaStream fallback on the Pages surface; unsupported containers/codecs and owning-layer failures are reported explicitly.
 
 Uploaded subtitle files retain their source document in the browser. Cue timing and source-text edits are applied by Rust and reserialized through the lossless subtitle document model before the browser replaces the track, preserving supported SRT identifiers/settings, WebVTT metadata blocks/settings, and ASS/SSA script/style/event metadata. Failed edits leave the previous document intact. Embedded tracks remain read-only until their extracted rich source document is retained by a later slice.
 
 No application API is called by the Pages build and there is no upload fallback: the selected media bytes remain in the browser. Video inspection runs in a Web Worker through a Rust-owned pull protocol. The browser services only exact `File.slice()` ranges requested by Rust, so large media payloads are not copied wholesale into WebAssembly memory. MP4 metadata reads are capped at 64 MiB, coalesced subtitle-sample reads at 4 MiB, and Matroska subtitle-block reads at 16 MiB.
 
-Build the exact static export used by GitHub Pages with:
+Build and test the exact site used by GitHub Pages with:
 
 ```sh
-bun run build:web-wasm
-bun run prepare:browser-transcription
-bun run --cwd site build
+export PAGES_BASE=/subtitle-merger/
+bun run build:pages
 node scripts/check-pages.mjs
+bun run test:pages
 ```
+
+Set `PAGES_URL=https://moritzbrantner.github.io/subtitle-merger/` to run the same tests against the deployment.
 
 ## Validation
 
@@ -155,7 +177,7 @@ bun run build
 
 Startup tests use injected tool downloads and temporary caches; they cover cold setup, cache reuse with downloads disabled, partial cleanup, retry and invalid responses without downloading large binaries in ordinary CI. Generation tests cover automatic-download configuration, retained/replayed progress, terminal state, polling recovery, failure/retry and registered media IDs. Browser acceptance simulates model lifecycle events rather than downloading real AI models. These tests do not substitute for a real cold-cache native inference run on a supported host.
 
-The `Pages` workflow separately compiles `web-wasm/` to `wasm32-unknown-unknown`, prepares and contract-checks the exact pinned browser transcription adapter, runs the Pages helper tests, typechecks and statically exports `site/`, verifies the generated assets, and deploys only from `main`.
+The `Pages` workflow separately compiles `web-wasm/` to `wasm32-unknown-unknown`, prepares and contract-checks the exact pinned browser transcription adapter, runs the Pages helper tests, typechecks and builds the editor and merge tool, verifies the generated assets, and deploys only from `main`.
 
 ## End-to-end tests
 

@@ -13,16 +13,17 @@ use uuid::Uuid;
 use native_whisperx::{
     CancellationHandle, CuratedLanguage, FiniteTranscriptionOutcome, InputSource,
     NativeOpusMtTranslationProvider, NativeOpusMtTranslationProviderConfig, NativeWhisperxConfig,
-    OutputConfig, TranscriptionContract, TranscriptionPipelineResponse, TranscriptionProgressEvent,
-    TranscriptionProgressObserver, TranslatedTranscriptionOutcome, TranslationPlan,
-    TranslationPlanProvenance, run_with_control, translate_transcription_with_control,
+    OutputConfig, TranscriptionContract, TranscriptionProgressEvent, TranscriptionProgressObserver,
+    TranscriptionProgressTask, TranslatedTranscriptionOutcome, TranslationPlan,
+    TranslationPlanProvenance, run_with_control, translate_timed_text_with_control,
 };
 
 use crate::{AppError, AppState, RegisteredFileKind};
 
 mod contracts;
+mod lines;
 
-use contracts::{JobPhase, JobState, phase_for_event};
+use contracts::{JobPhase, JobState, phase_for_event, phase_for_task};
 
 const DEFAULT_MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 fn env_flag(name: &str) -> bool {
@@ -68,6 +69,9 @@ pub struct Job {
     state: JobState,
     phase: JobPhase,
     progress: u8,
+    /// Finished share of the current phase, when that phase can measure it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    percent: Option<f64>,
     message: String,
     source_track: Option<Track>,
     // Keep the first translation in the original single-target API field.
@@ -161,7 +165,13 @@ impl GenerationState {
         }
     }
 
-    async fn publish_phase(&self, id: &str, sender: &broadcast::Sender<Job>, phase: JobPhase) {
+    async fn publish_phase(
+        &self,
+        id: &str,
+        sender: &broadcast::Sender<Job>,
+        phase: JobPhase,
+        percent: Option<f64>,
+    ) {
         let mut inner = self.inner.lock().await;
         if let Some(job) = inner.jobs.get_mut(id) {
             if job.state.is_terminal() {
@@ -169,7 +179,8 @@ impl GenerationState {
             }
             job.state = JobState::Running;
             job.phase = phase;
-            // No invented download percentage: Native WhisperX reports lifecycle events.
+            // Never invented: Native WhisperX measures finished work, but not downloads.
+            job.percent = percent;
             job.message = format!("{phase:?}");
             let _ = sender.send(job.clone());
         }
@@ -434,6 +445,7 @@ pub async fn create_job(
         state: JobState::Queued,
         phase: JobPhase::Queued,
         progress: 0,
+        percent: None,
         message: "subtitle generation queued".to_string(),
         source_track: None,
         translation_track: None,
@@ -565,6 +577,9 @@ fn native_config(
         .as_deref()
         .unwrap_or(if draft { "tiny" } else { "small" })
         .into();
+    // One chunk at a time gives the same text on the CPU with half the memory, and progress after
+    // every chunk instead of every fourth.
+    config.asr.max_batch_size = Some(1);
     config.alignment.enabled = options.alignment.unwrap_or(!draft);
     config.alignment.model_dir = Some(cache_dir);
     config.alignment.model_cache_only = model_cache_only;
@@ -644,6 +659,8 @@ fn run_native_job(
         job_id: job_id.clone(),
         sender: sender.clone(),
         alignment_attempted: false,
+        finished_targets: 0,
+        targets: options.targets.len(),
     };
     observer.publish(JobPhase::CheckingModels);
 
@@ -681,21 +698,24 @@ fn run_native_job(
         };
         match transcription {
             Ok(FiniteTranscriptionOutcome::Completed(report)) => {
-                let source_track = track_from_transcript(&report.response.transcript, false);
+                let transcript = lines::split_long_lines(&report.transcript);
+                let source_track = track_from_transcript(&transcript, false);
                 translate_targets(
                     source_track,
                     &options.targets,
                     alignment_warning.as_deref(),
                     |target| {
-                        translate_track(
-                            &report.response,
+                        let attempt = translate_track(
+                            &transcript,
                             source_language.as_deref(),
                             target,
                             translation_config(cache_dir.clone(), model_cache_only),
                             &video_path,
                             &mut observer,
                             &cancellation,
-                        )
+                        );
+                        observer.finished_targets += 1;
+                        attempt
                     },
                 )
             }
@@ -765,7 +785,7 @@ fn translation_config(
 }
 
 fn translate_track(
-    response: &TranscriptionPipelineResponse,
+    transcript: &TranscriptionContract,
     explicit_source_language: Option<&str>,
     target_language: &str,
     provider_config: NativeOpusMtTranslationProviderConfig,
@@ -773,9 +793,7 @@ fn translate_track(
     observer: &mut dyn TranscriptionProgressObserver,
     cancellation: &CancellationHandle,
 ) -> TranslationAttempt {
-    let Some(source_language) =
-        explicit_source_language.or(response.transcript.language.as_deref())
-    else {
+    let Some(source_language) = explicit_source_language.or(transcript.language.as_deref()) else {
         return TranslationAttempt::Failed(
             "Native WhisperX did not report a source language".to_string(),
         );
@@ -788,8 +806,8 @@ fn translate_track(
         Err(error) => return TranslationAttempt::Failed(error.to_string()),
     };
     let mut provider = NativeOpusMtTranslationProvider::new(provider_config);
-    match translate_transcription_with_control(
-        response,
+    match translate_timed_text_with_control(
+        transcript,
         &plan,
         &mut provider,
         0,
@@ -820,10 +838,10 @@ fn track_from_transcript(transcript: &TranscriptionContract, pivoted: bool) -> T
             .segments
             .iter()
             .map(|segment| Cue {
-                start_ms: (segment.start_seconds.unwrap_or(0.0).max(0.0) * 1000.0).round() as u64,
+                start_ms: (segment.start_seconds().unwrap_or(0.0).max(0.0) * 1000.0).round() as u64,
                 end_ms: (segment
-                    .end_seconds
-                    .unwrap_or(segment.start_seconds.unwrap_or(0.0))
+                    .end_seconds()
+                    .unwrap_or(segment.start_seconds().unwrap_or(0.0))
                     .max(0.0)
                     * 1000.0)
                     .round() as u64,
@@ -839,20 +857,41 @@ struct SseObserver {
     job_id: String,
     sender: broadcast::Sender<Job>,
     alignment_attempted: bool,
+    finished_targets: usize,
+    targets: usize,
 }
 
 impl SseObserver {
     fn publish(&self, phase: JobPhase) {
+        self.publish_percent(phase, None);
+    }
+
+    fn publish_percent(&self, phase: JobPhase, percent: Option<f64>) {
         tokio::runtime::Handle::current().block_on(self.state.publish_phase(
             &self.job_id,
             &self.sender,
             phase,
+            percent,
         ));
+    }
+
+    /// Each translation is a task of its own, but the user sees one step for all of them.
+    fn percent_of(&self, task: TranscriptionProgressTask, fraction: f64) -> f64 {
+        if task == TranscriptionProgressTask::Translation && self.targets > 0 {
+            (self.finished_targets as f64 + fraction) / self.targets as f64 * 100.0
+        } else {
+            fraction * 100.0
+        }
     }
 }
 
 impl TranscriptionProgressObserver for SseObserver {
     fn observe(&mut self, event: TranscriptionProgressEvent) {
+        if let TranscriptionProgressEvent::TaskProgress { task, fraction, .. } = event {
+            let percent = self.percent_of(task, fraction);
+            self.publish_percent(phase_for_task(task), Some(percent));
+            return;
+        }
         if let Some(phase) = phase_for_event(&event) {
             if phase == JobPhase::Aligning {
                 self.alignment_attempted = true;
@@ -867,6 +906,14 @@ mod tests {
     use super::*;
     use native_whisperx::{TranscriptSegmentContract, TranscriptionContract};
 
+    /// Runs the real native validator without loading models. Missing model files do not matter.
+    fn passes_native_validation(config: &NativeWhisperxConfig) -> bool {
+        native_whisperx::preflight_workbench(config)
+            .checks
+            .iter()
+            .all(|check| check.resource != "configuration")
+    }
+
     fn job() -> Job {
         Job {
             job_id: "job".into(),
@@ -874,6 +921,7 @@ mod tests {
             state: JobState::Queued,
             phase: JobPhase::Queued,
             progress: 0,
+            percent: None,
             message: "queued".into(),
             source_track: None,
             translation_track: None,
@@ -901,10 +949,8 @@ mod tests {
         assert!(!translation.model_cache_only);
         assert!(!config.diarization.enabled);
         assert!(config.output.output_dir.is_none());
-        let request = native_whisperx::build_transcription_request(&config).expect(
-            "application config must pass the real native validator without loading models",
-        );
-        assert_eq!(request.output.formats, vec!["json"]);
+        assert!(passes_native_validation(&config));
+        assert_eq!(config.asr.max_batch_size, Some(1));
     }
 
     #[test]
@@ -921,7 +967,7 @@ mod tests {
         );
         assert_eq!(config.asr.model_id, "tiny");
         assert!(!config.alignment.enabled);
-        assert!(native_whisperx::build_transcription_request(&config).is_ok());
+        assert!(passes_native_validation(&config));
     }
 
     #[test]
@@ -995,7 +1041,7 @@ mod tests {
         assert!(config.diarization.enabled);
         assert_eq!(config.diarization.min_speakers, Some(2));
         assert_eq!(config.diarization.max_speakers, Some(2));
-        native_whisperx::build_transcription_request(&config).expect("native diarization config");
+        assert!(passes_native_validation(&config));
     }
 
     #[test]
@@ -1045,30 +1091,10 @@ mod tests {
             &GenerationOptions::default(),
             false,
         );
-        let response = TranscriptionPipelineResponse {
-            accepted: true,
-            operation: "transcribe".into(),
-            provider: "native".into(),
-            model_id: "small".into(),
-            transcript: TranscriptionContract::new(Vec::new()),
-            vad_segments: Vec::new(),
-            alignment: None,
-            diarization: None,
-            artifacts: Vec::new(),
-            diagnostics: Vec::new(),
-        };
-        assert!(
-            native_whisperx::write_outputs(&response, &config.output)
-                .expect("no output directory means no file writes")
-                .is_empty()
-        );
+        assert!(config.output.output_dir.is_none());
+        assert!(passes_native_validation(&config));
         config.output.formats.clear();
-        assert!(
-            native_whisperx::build_transcription_request(&config)
-                .expect_err("the previous application config rejected every job")
-                .to_string()
-                .contains("at least one output format is required")
-        );
+        assert!(!passes_native_validation(&config));
     }
 
     #[tokio::test]
@@ -1077,18 +1103,40 @@ mod tests {
         state.inner.lock().await.jobs.insert("job".into(), job());
         let (sender, mut receiver) = broadcast::channel(4);
         state
-            .publish_phase("job", &sender, JobPhase::DownloadingModels)
+            .publish_phase("job", &sender, JobPhase::Transcribing, Some(12.5))
             .await;
         let event = receiver.recv().await.ok().unwrap();
         assert_eq!(event.state, JobState::Running);
-        assert_eq!(event.phase, JobPhase::DownloadingModels);
+        assert_eq!(event.phase, JobPhase::Transcribing);
+        assert_eq!(serde_json::to_value(&event).unwrap()["percent"], 12.5);
         assert_eq!(state.inner.lock().await.jobs["job"].phase, event.phase);
         state.inner.lock().await.jobs.get_mut("job").unwrap().state = JobState::Failed;
         state
-            .publish_phase("job", &sender, JobPhase::LoadingModels)
+            .publish_phase("job", &sender, JobPhase::LoadingModels, None)
             .await;
         assert_eq!(state.inner.lock().await.jobs["job"].state, JobState::Failed);
         assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn several_translations_share_one_percentage() {
+        let (sender, _) = broadcast::channel(4);
+        let observer = SseObserver {
+            state: GenerationState::new(),
+            job_id: "job".into(),
+            sender,
+            alignment_attempted: false,
+            finished_targets: 1,
+            targets: 2,
+        };
+        assert_eq!(
+            observer.percent_of(TranscriptionProgressTask::Translation, 0.5),
+            75.0
+        );
+        assert_eq!(
+            observer.percent_of(TranscriptionProgressTask::Asr, 0.5),
+            50.0
+        );
     }
 
     #[tokio::test]
@@ -1153,9 +1201,9 @@ mod tests {
 
     #[test]
     fn missing_transcript_language_stays_unknown_instead_of_being_guessed() {
-        let mut segment = TranscriptSegmentContract::new(0, "Hello");
-        segment.start_seconds = Some(0.0);
-        segment.end_seconds = Some(1.0);
+        let segment = TranscriptSegmentContract::new(0, "Hello")
+            .with_time_range(Some(0.0), Some(1.0))
+            .unwrap();
         let transcript = TranscriptionContract::new(vec![segment]);
 
         let track = track_from_transcript(&transcript, false);
@@ -1165,13 +1213,13 @@ mod tests {
 
     #[test]
     fn transcript_track_preserves_speaker_as_cue_actor() {
-        let mut spoken = TranscriptSegmentContract::new(0, "Hello there");
-        spoken.start_seconds = Some(1.25);
-        spoken.end_seconds = Some(2.5);
+        let mut spoken = TranscriptSegmentContract::new(0, "Hello there")
+            .with_time_range(Some(1.25), Some(2.5))
+            .unwrap();
         spoken.speaker = Some("Speaker 1".to_string());
-        let mut silent_actor = TranscriptSegmentContract::new(1, "No speaker label");
-        silent_actor.start_seconds = Some(2.5);
-        silent_actor.end_seconds = Some(3.0);
+        let silent_actor = TranscriptSegmentContract::new(1, "No speaker label")
+            .with_time_range(Some(2.5), Some(3.0))
+            .unwrap();
         let mut transcript = TranscriptionContract::new(vec![spoken, silent_actor]);
         transcript.language = Some("en".to_string());
         let track = track_from_transcript(&transcript, false);

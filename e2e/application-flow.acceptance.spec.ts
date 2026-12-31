@@ -179,7 +179,8 @@ test('opens, generates, edits and exports subtitles through the application shel
 
   await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
   await expect(page.locator('.generation-panel').getByRole('status')).toContainText('Downloading required models')
-  await expect(page.getByRole('button', { name: 'Subtitle generation is running…' })).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Subtitle generation is running…' })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: 'Transcribing' })).toBeVisible()
   finishGeneration = true
 
   const subtitleClip = page
@@ -229,7 +230,7 @@ test('opens, generates, edits and exports subtitles through the application shel
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const download = await downloadPromise
   const downloadPath = await download.path()
-  expect(download.suggestedFilename()).toBe('subtitles-en.srt')
+  expect(download.suggestedFilename()).toBe('acceptance-video.en.srt')
   expect(downloadPath).not.toBeNull()
   const exported = await readFile(downloadPath!, 'utf8')
   expect(exported).toContain('00:00:00,000 --> 00:00:01,500')

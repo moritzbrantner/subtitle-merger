@@ -1,4 +1,5 @@
 import { Captions, FilePlus2, FileUp, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 
 import type { useSubtitleGeneration } from '../generation/useSubtitleGeneration'
 import type { AppMessages, Locale } from '../localization'
@@ -32,6 +33,8 @@ export function SubtitlePanel({
 }: Props) {
   const { document, tracks, activeTrack: track } = editor
   const time = document.currentTimeMs ?? 0
+  // Kept here because the cue editor starts over for every track.
+  const [ignoredRepeats, setIgnoredRepeats] = useState<string[]>([])
 
   function createTrack() {
     editor.appendAssets(duration, [
@@ -76,6 +79,7 @@ export function SubtitlePanel({
                 onChange={generation.setSettings}
                 isGenerating={generation.isGenerating}
                 generationMessage={generation.generationMessage}
+                progress={generation.progress}
                 onCancel={generation.cancel}
                 onGenerate={() => void generation.generate()}
               />
@@ -101,11 +105,14 @@ export function SubtitlePanel({
           masterStyle={document.masterStyle}
           setMasterStyle={editor.setMasterStyle}
           track={track}
+          ignoredRepeats={ignoredRepeats}
+          ignoreRepeat={(key) => setIgnoredRepeats((current) => [...current, key])}
           messages={messages}
           duration={document.durationMs ?? duration}
           time={time}
           edit={editor.edit}
           editTrack={editor.editTrack}
+          removeLines={(rows) => editor.removeLines(track.id, rows)}
           changeSpeaker={editor.changeSpeaker}
           seek={editor.setCurrentTimeMs}
         >
@@ -114,15 +121,7 @@ export function SubtitlePanel({
             <select
               aria-label={messages.track}
               value={track.id}
-              onChange={(event) => {
-                const selected = tracks.find((entry) => entry.id === event.target.value)
-                if (selected) {
-                  editor.workbench.onSelectionChange({
-                    trackIds: [selected.id],
-                    itemIds: selected.items.map((item) => item.id),
-                  })
-                }
-              }}
+              onChange={(event) => editor.selectTrack(event.target.value)}
             >
               {tracks.map((entry) => (
                 <option value={entry.id} key={entry.id}>

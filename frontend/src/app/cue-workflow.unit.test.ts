@@ -6,6 +6,7 @@ import {
   initialTools,
   overlapPlan,
   replacementPlan,
+  repeatedRuns,
   shiftedLines,
   splitPoint,
 } from '../../../site/shared/cue-tools'
@@ -14,7 +15,7 @@ import { exportSubtitleTrack } from '../subtitle-export'
 import { getActiveSubtitlePreviewCues } from '../subtitle-preview'
 import { buildSubtitleSession } from '../subtitle-session'
 import { importCaptions } from '../video-load'
-import { manualTrack, splitLine } from './cue-edit'
+import { manualTrack, removeLines, removeLinesInAllTracks, splitLine } from './cue-edit'
 
 const lines = [
   { startMs: 150, endMs: 400, text: 'One' },
@@ -105,4 +106,56 @@ it('splits only the selected copy of a reused timeline clip', () => {
       { text: 'right', startMs: 1000 },
     ],
   })
+})
+
+const spoken = (...texts: string[]) => texts.map((text) => ({ text }))
+it('finds loops of one or several lines despite case, punctuation and markup', () => {
+  expect(repeatedRuns(spoken('Hi.', "I don't hear.", "i don't hear", "<i>I don't hear!</i>", 'Bye'))).toEqual(
+    [{ index: 1, length: 3, period: 1, key: 'i don t hear' }],
+  )
+  expect(repeatedRuns(spoken('A', 'B', 'A', 'B', 'A', 'B', 'A', 'C', 'C', 'C'))).toMatchObject([
+    { index: 0, length: 7, period: 2 },
+    { index: 7, length: 3, period: 1 },
+  ])
+})
+it('leaves pairs, separated repeats and lines without words alone', () => {
+  expect(repeatedRuns(spoken('No', 'No', 'Yes', 'No', '', '', '', '♪', '♪', '♪'))).toEqual([])
+})
+it('removes only the chosen lines and respects locked tracks', () => {
+  const asset = manualTrack('Voices', 5000, 0)
+  asset.data!.cues = [0, 1000, 2000, 3000].map((startMs, i) => ({
+    startMs,
+    endMs: startMs + 900,
+    text: 'Line ' + i,
+  }))
+  const track = buildSubtitleSession(5000, [asset]).document.tracks[0]!
+  const item = track.items[0]!
+  const rows = asset.data!.cues.map((cue, index) => ({ item, cue, index })).slice(1, 3)
+  expect(removeLines(track, rows).items[0]!.data).toMatchObject({
+    cues: [{ text: 'Line 0' }, { text: 'Line 3', startMs: 3000 }],
+  })
+  const locked = { ...track, locked: true }
+  expect(removeLines(locked, rows)).toBe(locked)
+})
+it('removes the translations of removed lines and keeps other lines', () => {
+  const [source, translation, other, locked] = [0, 0, 50, 0].map((shiftMs, index) => {
+    const asset = manualTrack('Track ' + index, 5000, 0)
+    asset.data!.cues = [0, 1000, 2000].map((startMs, i) => ({
+      startMs: startMs + shiftMs,
+      endMs: startMs + 900,
+      text: 'Line ' + i,
+    }))
+    const track = buildSubtitleSession(5000, [asset]).document.tracks[0]!
+    return { ...track, id: 'track-' + index, locked: index === 3 }
+  })
+  const item = source!.items[0]!
+  if (item.data?.mediaType !== 'text') throw new Error('Expected subtitle clip')
+  const rows = item.data.cues!.map((cue, index) => ({ item, cue, index })).slice(1)
+  const tracks = [source!, translation!, other!, locked!]
+  const result = removeLinesInAllTracks(tracks, source!.id, rows)
+  for (const track of result.slice(0, 2)) {
+    expect(track.items[0]!.data).toMatchObject({ cues: [{ text: 'Line 0' }] })
+  }
+  expect(result[2]).toBe(other)
+  expect(result[3]).toBe(locked)
 })

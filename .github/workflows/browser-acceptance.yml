@@ -52,7 +52,7 @@ jobs:
       # Cached, time-boxed apt (skips image-provided packages) instead of a bare apt-get that
       # can stall on azure.archive.ubuntu.com.
       - name: Install FFmpeg and Chromium system dependencies
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@394f23fe96e9d7efe9a8dc5acf9cdca42acaf77b # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@2e5f88197cc3066427e75994677a8fc0074f9c55 # main
         with:
           packages: ffmpeg
           playwright_browsers: chromium
@@ -73,6 +73,12 @@ jobs:
         env:
           CAPTURE_UI_SCREENSHOT: "1"
         run: bunx playwright test e2e/pages-browser-generation.acceptance.spec.ts --config playwright.pages.config.ts --retries=0
+      - name: Install wasm-pack
+        run: command -v wasm-pack || cargo install wasm-pack --version 0.14.0 --locked
+      - name: Run published editor acceptance
+        run: bun run build:pages && bun run test:pages
+        env:
+          PAGES_BASE: /subtitle-merger/
       - name: Report active source revisions
         if: always()
         run: bun run source:status

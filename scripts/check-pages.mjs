@@ -1,9 +1,10 @@
 import { access, readFile, stat } from "node:fs/promises";
 import { constants } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const out = resolve(root, "site", "out");
+const published = resolve(root, "pages-dist");
+const out = resolve(published, "merge");
 const indexPath = resolve(out, "index.html");
 const wasmPath = resolve(out, "subtitle_merger_web_wasm.wasm");
 const transcriptionPath = resolve(out, "vendor", "audio-analysis-transcription.js");
@@ -12,6 +13,16 @@ const transcriptionWorkerPath = resolve(out, "audio-transcription-worker.js");
 
 for (const path of [indexPath, wasmPath, transcriptionPath, bridgePath, transcriptionWorkerPath]) {
   await access(path, constants.R_OK);
+}
+
+const editor = await readFile(resolve(published, "index.html"), "utf8");
+const editorScript = editor.match(/src="([^"]+\.js)"/)?.[1];
+if (!editor.includes("<title>Subtitle Editor</title>") || !editorScript) {
+  throw new Error("The published site root is not the Subtitle Editor.");
+}
+const editorCode = await readFile(resolve(published, "assets", basename(editorScript)), "utf8");
+if (editorCode.includes("/api/media-imports")) {
+  throw new Error("The published editor still depends on the local backend.");
 }
 
 const html = await readFile(indexPath, "utf8");
