@@ -135,11 +135,25 @@ fn parse_subtitle_bytes(bytes: &[u8]) -> ParsedSubtitle {
 
     if trimmed.trim_start().starts_with("WEBVTT") {
         parse_webvtt(trimmed)
-    } else if trimmed.contains("[Events]") || trimmed.contains("[Script Info]") {
+    } else if has_ass_section_heading(trimmed) {
         parse_ass(trimmed)
     } else {
         parse_srt(trimmed)
     }
+}
+
+fn has_ass_section_heading(text: &str) -> bool {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.eq_ignore_ascii_case("[Events]") || trimmed.eq_ignore_ascii_case("[Script Info]")
+        {
+            return true;
+        }
+        if parse_timing_line(trimmed).is_some() {
+            return false;
+        }
+    }
+    false
 }
 
 fn parse_srt(text: &str) -> ParsedSubtitle {
@@ -1414,6 +1428,68 @@ mod tests {
         assert_eq!(parsed.cues[0].start_ms, 1200);
         assert_eq!(parsed.cues[0].end_ms, 2300);
         assert_eq!(parsed.cues[0].text, "Hello\nworld");
+    }
+
+    #[test]
+    fn parses_srt_with_inline_events_as_srt() {
+        let parsed = parse_subtitle_bytes(
+            b"1\n00:00:01,000 --> 00:00:02,000\nThe header is [Events] here\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+        );
+        assert_eq!(parsed.format, "srt");
+        assert_eq!(parsed.cues.len(), 2);
+        assert_eq!(parsed.cues[0].text, "The header is [Events] here");
+        assert_eq!(parsed.cues[1].text, "World");
+    }
+
+    #[test]
+    fn parses_srt_with_inline_script_info_as_srt() {
+        let parsed = parse_subtitle_bytes(
+            b"1\n00:00:01,000 --> 00:00:02,000\nSee [Script Info] for details\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+        );
+        assert_eq!(parsed.format, "srt");
+        assert_eq!(parsed.cues.len(), 2);
+        assert_eq!(parsed.cues[0].text, "See [Script Info] for details");
+        assert_eq!(parsed.cues[1].text, "World");
+    }
+
+    #[test]
+    fn parses_srt_with_standalone_ass_headings_in_cue_text_as_srt() {
+        let parsed = parse_subtitle_bytes(
+            b"1\n00:00:01,000 --> 00:00:02,000\n[Events]\n[Script Info]\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+        );
+        assert_eq!(parsed.format, "srt");
+        assert_eq!(parsed.cues.len(), 2);
+        assert_eq!(parsed.cues[0].text, "[Events]\n[Script Info]");
+        assert_eq!(parsed.cues[1].text, "World");
+    }
+
+    #[test]
+    fn detects_ass_with_leading_comments_case_and_minimal_sections() {
+        let with_comments = parse_subtitle_bytes(
+            b"\xef\xbb\xbf\n; 00:00:01,000 --> 00:00:02,000\n; header comment\nTitle: 00:00:01,000 --> 00:00:02,000\n[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n",
+        );
+        assert_eq!(with_comments.format, "ass");
+        assert_eq!(with_comments.cues.len(), 1);
+
+        let lowercase = parse_subtitle_bytes(
+            b"[script info]\nScriptType: v4.00+\n\n[events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n",
+        );
+        assert_eq!(lowercase.format, "ass");
+        assert_eq!(lowercase.cues.len(), 1);
+
+        let events_only = parse_subtitle_bytes(
+            b"[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n",
+        );
+        assert_eq!(events_only.format, "ssa");
+        assert_eq!(events_only.cues.len(), 1);
+
+        let empty_script_info = parse_subtitle_bytes(b"[Script Info]\nScriptType: v4.00+\n");
+        assert_eq!(empty_script_info.format, "ass");
+        assert!(empty_script_info.cues.is_empty());
+
+        let empty_ssa_script_info = parse_subtitle_bytes(b"[Script Info]\nTitle: Empty\n");
+        assert_eq!(empty_ssa_script_info.format, "ssa");
+        assert!(empty_ssa_script_info.cues.is_empty());
     }
 
     #[test]

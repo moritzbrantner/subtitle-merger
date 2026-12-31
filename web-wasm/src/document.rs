@@ -1,4 +1,7 @@
-use super::{clean_ass_text, decode_text, parse_timestamp, push_json_string, return_json};
+use super::{
+    clean_ass_text, decode_text, has_ass_section_heading, parse_timestamp, push_json_string,
+    return_json,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DocumentFormat {
@@ -77,7 +80,7 @@ fn parse_document_text(text: &str) -> SubtitleDocument {
     let trimmed = text.trim_start();
     if trimmed.starts_with("WEBVTT") {
         parse_webvtt_document(text)
-    } else if trimmed.contains("[Events]") || trimmed.contains("[Script Info]") {
+    } else if has_ass_section_heading(trimmed) {
         parse_ass_document(text)
     } else {
         parse_srt_document(text)
@@ -605,5 +608,67 @@ mod tests {
         assert_eq!(second.cues[0].ass_values[3], "Top");
         assert_eq!(second.cues[0].ass_values[4], "Jane");
         assert_eq!(second.cues[0].ass_values[8], "fx");
+    }
+
+    #[test]
+    fn srt_roundtrip_preserves_inline_events_in_cue_text() {
+        let bytes = b"1\n00:00:01,000 --> 00:00:02,000\nThe header is [Events] here\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n";
+        let first = parse_document(bytes);
+        assert_eq!(first.format, DocumentFormat::Srt);
+        assert_eq!(first.cues.len(), 2);
+        let serialized = serialize_document(&first);
+        let second = parse_document_text(&serialized);
+        assert_eq!(second.format, DocumentFormat::Srt);
+        assert_eq!(first.cues, second.cues);
+    }
+
+    #[test]
+    fn srt_roundtrip_preserves_inline_script_info_in_cue_text() {
+        let bytes = b"1\n00:00:01,000 --> 00:00:02,000\nSee [Script Info] for details\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n";
+        let first = parse_document(bytes);
+        assert_eq!(first.format, DocumentFormat::Srt);
+        assert_eq!(first.cues.len(), 2);
+        let serialized = serialize_document(&first);
+        let second = parse_document_text(&serialized);
+        assert_eq!(second.format, DocumentFormat::Srt);
+        assert_eq!(first.cues, second.cues);
+    }
+
+    #[test]
+    fn srt_roundtrip_preserves_standalone_ass_headings_in_cue_text() {
+        let bytes = b"1\n00:00:01,000 --> 00:00:02,000\n[Events]\n[Script Info]\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n";
+        let first = parse_document(bytes);
+        assert_eq!(first.format, DocumentFormat::Srt);
+        assert_eq!(first.cues.len(), 2);
+        assert_eq!(first.cues[0].raw_text, "[Events]\n[Script Info]");
+        let serialized = serialize_document(&first);
+        let second = parse_document_text(&serialized);
+        assert_eq!(second.format, DocumentFormat::Srt);
+        assert_eq!(first.cues, second.cues);
+    }
+
+    #[test]
+    fn detects_ass_document_with_comments_case_and_minimal_sections() {
+        let with_comments = parse_document(
+            b"\xef\xbb\xbf\n; 00:00:01,000 --> 00:00:02,000\n; header comment\nTitle: 00:00:01,000 --> 00:00:02,000\n[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n",
+        );
+        assert_eq!(with_comments.format, DocumentFormat::Ass);
+        assert_eq!(with_comments.cues.len(), 1);
+
+        let lowercase = parse_document(
+            b"[script info]\nScriptType: v4.00+\n\n[events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n",
+        );
+        assert_eq!(lowercase.format, DocumentFormat::Ass);
+        assert_eq!(lowercase.cues.len(), 1);
+
+        let events_only = parse_document(
+            b"[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello\n",
+        );
+        assert_eq!(events_only.format, DocumentFormat::Ssa);
+        assert_eq!(events_only.cues.len(), 1);
+
+        let empty_script_info = parse_document(b"[Script Info]\nScriptType: v4.00+\n");
+        assert_eq!(empty_script_info.format, DocumentFormat::Ass);
+        assert!(empty_script_info.cues.is_empty());
     }
 }
