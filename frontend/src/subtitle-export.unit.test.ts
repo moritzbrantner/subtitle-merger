@@ -1,11 +1,10 @@
 import type { TimelineTextItemData, TimelineTextCue } from '@moritzbrantner/timeline-editor/text'
 import { describe, expect, it } from 'vitest'
-import {
-  buildSubtitleSession,
-  type SubtitleAsset,
-  type TimelineItemData,
-} from './subtitle-session'
-import { exportSubtitleTrack, listEditableSubtitleTracks } from './subtitle-export'
+
+import { readAssPresentation } from '../../site/shared/ass-presentation'
+import { defaultStyle } from '../../site/shared/subtitle-style'
+import { exportSubtitleTrack, listEditableSubtitleTracks, subtitleFileStem } from './subtitle-export'
+import { buildSubtitleSession, type SubtitleAsset, type TimelineItemData } from './subtitle-session'
 
 type EditableTextData = TimelineTextItemData & { cues: TimelineTextCue[] }
 
@@ -81,7 +80,9 @@ describe('subtitle export', () => {
 
     expect(track).toBeDefined()
     expect(firstItem).toBeDefined()
-    if (!track || !firstItem) return
+    if (!track || !firstItem) {
+      return
+    }
     const firstData = editableTextData(firstItem.data)
 
     firstItem.startMs = 1_000
@@ -97,20 +98,24 @@ describe('subtitle export', () => {
 
     const exported = exportSubtitleTrack(current.document, track.id, 'srt')
 
-    expect(exported.text).toContain(
-      '1\n00:00:01,250 --> 00:00:02,500\nOriginal text',
-    )
-    expect(exported.text).toContain(
-      '2\n00:00:03,000 --> 00:00:04,250\nZweite Zeile',
-    )
-    expect(exported.text).toContain(
-      '3\n00:00:05,000 --> 00:00:05,500\nCopied subtitle',
-    )
+    expect(exported.text).toContain('1\n00:00:01,250 --> 00:00:02,500\nOriginal text')
+    expect(exported.text).toContain('2\n00:00:03,000 --> 00:00:04,250\nZweite Zeile')
+    expect(exported.text).toContain('3\n00:00:05,000 --> 00:00:05,500\nCopied subtitle')
   })
 
-  it('preserves speaker labels in SRT without putting them in the filename', () => {
+  it('writes speaker names into SRT text only on request', () => {
     const current = speakerSession()
-    const exported = exportSubtitleTrack(current.document, 'subtitle-generated-en', 'srt')
+    const plain = exportSubtitleTrack(current.document, 'subtitle-generated-en', 'srt')
+    expect(plain.text).toContain('\nHello there\n')
+    expect(plain.text).not.toContain('SPEAKER_')
+
+    const exported = exportSubtitleTrack(
+      current.document,
+      'subtitle-generated-en',
+      'srt',
+      undefined,
+      true,
+    )
 
     expect(exported.filename).toBe('subtitles-en.srt')
     expect(exported.text).toContain('SPEAKER_00: Hello there')
@@ -133,7 +138,9 @@ describe('subtitle export', () => {
 
     expect(track).toBeDefined()
     expect(firstItem).toBeDefined()
-    if (!track || !firstItem) return
+    if (!track || !firstItem) {
+      return
+    }
     const firstData = editableTextData(firstItem.data)
 
     firstItem.startMs = 1_000
@@ -156,14 +163,10 @@ describe('subtitle export', () => {
       },
     })
 
-    const exported = exportSubtitleTrack(current.document, track.id, 'srt')
+    const exported = exportSubtitleTrack(current.document, track.id, 'srt', undefined, true)
 
-    expect(exported.text).toContain(
-      '1\n00:00:01,250 --> 00:00:02,500\nSPEAKER_00: Edited hello',
-    )
-    expect(exported.text).toContain(
-      '3\n00:00:05,000 --> 00:00:05,500\nSPEAKER_01: Copied reply',
-    )
+    expect(exported.text).toContain('1\n00:00:01,250 --> 00:00:02,500\nSPEAKER_00: Edited hello')
+    expect(exported.text).toContain('3\n00:00:05,000 --> 00:00:05,500\nSPEAKER_01: Copied reply')
   })
 
   it('writes WebVTT with stable chronological cue order', () => {
@@ -188,7 +191,7 @@ describe('subtitle export', () => {
     })
 
     expect(listEditableSubtitleTracks(withAudio.document)).toEqual([
-      { id: 'subtitle-generated-de', label: 'Translation', language: 'de' },
+      { id: 'subtitle-generated-de', label: 'Translation', language: 'de', hasSpeakers: false },
     ])
   })
 
@@ -199,4 +202,59 @@ describe('subtitle export', () => {
       'Subtitle track missing does not exist.',
     )
   })
+})
+
+it('keeps ASS colors, explicit off flags, position, layer, actor and short cues', () => {
+  const { document } = speakerSession()
+  document.masterStyle = {
+    ...defaultStyle,
+    bold: true,
+    color: '#123456',
+    outlineColor: '#1a2b3c',
+    alignment: 'top-right',
+  }
+  const track = document.tracks[0]!
+  const data = editableTextData(track.items[0]!.data)
+  Object.assign(data.cues[0]!, {
+    startMs: 999,
+    endMs: 1000,
+    text: 'Two,\nlines',
+    bold: false,
+    underline: true,
+    color: '#e2a315',
+    positionX: 25,
+    positionY: 75,
+    layer: 3,
+    outlineWidth: 0,
+    outlineColor: '#998877',
+    alignment: 'middle-center',
+  })
+  const { text } = exportSubtitleTrack(document, track.id, 'ass')
+  expect(text).toContain('Style: Default,Arial,54,&H00563412,&H000000FF,&H003C2B1A')
+  expect(text).toContain('Dialogue: 3,0:00:00.99,0:00:01.00,Default,SPEAKER_00,0,0,0,,')
+  expect(text).toContain('{\\1c&H15A3E2&\\3c&H778899&\\bord0\\an5\\b0\\u1\\pos(480,810)}Two,\\Nlines')
+  const parsed = readAssPresentation(text)
+  expect(parsed.master).toEqual(document.masterStyle)
+  expect(parsed.cue(0)).toEqual({
+    placement: { xPercent: 25, yPercent: 75 },
+    style: {
+      bold: false,
+      underline: true,
+      color: '#e2a315',
+      outlineWidth: 0,
+      outlineColor: '#998877',
+      alignment: 'middle-center',
+    },
+  })
+  expect(parsed.cue(1).style).toEqual({})
+  expect(exportSubtitleTrack(document, track.id, 'srt').text).not.toContain('\\bord')
+})
+
+it('names files after the video with a language suffix, keeping its exact spelling', () => {
+  expect(subtitleFileStem('Über uns (2024) v1.2', 'de')).toBe('Über uns (2024) v1.2.de')
+  expect(subtitleFileStem('movie', 'und')).toBe('movie')
+  expect(subtitleFileStem('movie')).toBe('movie')
+  const { document } = session()
+  const exported = exportSubtitleTrack(document, 'subtitle-generated-de', 'webvtt', 'movie.de')
+  expect(exported.filename).toBe('movie.de.vtt')
 })

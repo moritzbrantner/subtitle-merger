@@ -12,18 +12,8 @@ jobs:
   acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CODING_TOOLING_DIR: ${{ github.workspace }}/.source/coding-tooling
-      EDITOR_CORE_SOURCE: ${{ github.workspace }}/.source/editor-core
-      TIMELINE_EDITOR_SOURCE: ${{ github.workspace }}/.source/timeline-editor
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - name: Check out coding-tooling source dependency runtime
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          repository: moritzbrantner/coding-tooling
-          ref: c67d5b11de0576f96d484db5ac8060cc1655a007
-          path: .source/coding-tooling
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: latest
@@ -31,20 +21,13 @@ jobs:
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
-      - name: Check out declared editor sources and compare frontend pins
-        run: |
-          bun run source:checkouts
-          bun scripts/check-editor-pins.mjs
-      - name: Verify exact editor-family source graph
-        run: bun run source:verify-graph
-      - name: Prepare editor-family source
-        run: bun run source:prepare
-      - name: Smoke-test editor-family source
-        run: bun run source:smoke
+      # The same locked editor packages the application ships with.
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
       # Cached, time-boxed apt (skips image-provided packages) instead of a bare apt-get that
       # can stall on azure.archive.ubuntu.com.
       - name: Install FFmpeg and Chromium system dependencies
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@394f23fe96e9d7efe9a8dc5acf9cdca42acaf77b # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@2e5f88197cc3066427e75994677a8fc0074f9c55 # main
         with:
           packages: ffmpeg
           playwright_browsers: chromium
@@ -65,9 +48,12 @@ jobs:
         env:
           CAPTURE_UI_SCREENSHOT: "1"
         run: bunx playwright test e2e/pages-browser-generation.acceptance.spec.ts --config playwright.pages.config.ts --retries=0
-      - name: Report active source revisions
-        if: always()
-        run: bun run source:status
+      - name: Install wasm-pack
+        run: command -v wasm-pack || cargo install wasm-pack --version 0.14.0 --locked
+      - name: Run published editor acceptance
+        run: bun run build:pages && bun run test:pages
+        env:
+          PAGES_BASE: /subtitle-merger/
       - name: Upload UI consumer screenshot
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

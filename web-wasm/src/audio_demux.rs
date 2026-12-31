@@ -1,9 +1,9 @@
 use std::collections::VecDeque;
 
 use super::{
-    be_u16, be_u32, be_u64, build_mp4_sample_offsets, child_box, ebml_elements, ebml_float,
-    ebml_uint, expand_mp4_timings, mp4_boxes, parse_hdlr, parse_mdhd, parse_mp4_sample_table,
-    parse_mvhd_timescale, push_json_string, read_ebml_vint, return_json, EbmlElement, Mp4Box,
+    EbmlElement, Mp4Box, be_u16, be_u32, be_u64, build_mp4_sample_offsets, child_box,
+    ebml_elements, ebml_float, ebml_uint, expand_mp4_timings, mp4_boxes, parse_hdlr, parse_mdhd,
+    parse_mp4_sample_table, parse_mvhd_timescale, push_json_string, read_ebml_vint, return_json,
 };
 
 const HEADER_READ_BYTES: u32 = 32;
@@ -49,9 +49,15 @@ enum ReadPurpose {
     Mp4TopHeader,
     Mp4Moov,
     MatroskaHeader,
-    MatroskaInfo { scope_depth: usize },
-    MatroskaTracks { scope_depth: usize },
-    MatroskaClusterTime { scope_depth: usize },
+    MatroskaInfo {
+        scope_depth: usize,
+    },
+    MatroskaTracks {
+        scope_depth: usize,
+    },
+    MatroskaClusterTime {
+        scope_depth: usize,
+    },
     MatroskaBlockPrefix {
         payload_offset: u64,
         payload_length: u64,
@@ -100,7 +106,6 @@ struct MatroskaAudioState {
 #[derive(Debug, Clone)]
 struct MatroskaAudioTrack {
     number: u64,
-    codec: String,
     sample_rate: u32,
     channels: u32,
 }
@@ -177,9 +182,7 @@ impl AudioDemux {
             return json;
         }
         if let Some(config) = &self.pending_config {
-            let mut json = format!(
-                "{{\"status\":\"config\",\"codec\":",
-            );
+            let mut json = "{\"status\":\"config\",\"codec\":".to_string();
             push_json_string(&mut json, &config.codec);
             json.push_str(&format!(
                 ",\"sampleRate\":{},\"numberOfChannels\":{},\"descriptionHex\":",
@@ -348,11 +351,7 @@ impl AudioDemux {
                 }
                 self.pending_read = Some(ReadRequest {
                     offset: state.scan_offset,
-                    length: read_length(
-                        self.file_len,
-                        state.scan_offset,
-                        HEADER_READ_BYTES as u64,
-                    ),
+                    length: read_length(self.file_len, state.scan_offset, HEADER_READ_BYTES as u64),
                     phase: "Locating MP4 audio metadata",
                     purpose: ReadPurpose::Mp4TopHeader,
                 });
@@ -473,10 +472,9 @@ impl AudioDemux {
         ) && is_matroska_segment_child(header.id);
         if closes_unknown_cluster {
             state.scopes.pop();
-            let parent = state
-                .scopes
-                .last_mut()
-                .ok_or_else(|| "Unknown-size Matroska Cluster had no Segment parent.".to_string())?;
+            let parent = state.scopes.last_mut().ok_or_else(|| {
+                "Unknown-size Matroska Cluster had no Segment parent.".to_string()
+            })?;
             parent.offset = offset;
             return Ok(());
         }
@@ -557,11 +555,7 @@ impl AudioDemux {
         Ok(())
     }
 
-    fn consume_matroska_info(
-        &mut self,
-        _scope_depth: usize,
-        bytes: &[u8],
-    ) -> Result<(), String> {
+    fn consume_matroska_info(&mut self, _scope_depth: usize, bytes: &[u8]) -> Result<(), String> {
         let DemuxState::Matroska(state) = &mut self.state else {
             return Err("Matroska audio state was lost while reading Info.".into());
         };
@@ -578,11 +572,7 @@ impl AudioDemux {
         Ok(())
     }
 
-    fn consume_matroska_tracks(
-        &mut self,
-        _scope_depth: usize,
-        bytes: &[u8],
-    ) -> Result<(), String> {
+    fn consume_matroska_tracks(&mut self, _scope_depth: usize, bytes: &[u8]) -> Result<(), String> {
         let track = parse_matroska_audio_track(bytes).ok_or_else(|| {
             "The Matroska/WebM file has no supported Opus audio track for browser transcription."
                 .to_string()
@@ -797,7 +787,9 @@ fn plan_mp4_audio_track(
         });
     }
     if chunks.is_empty() {
-        return Err("MP4 AAC track contains no decodable audio samples in its presentation edits.".into());
+        return Err(
+            "MP4 AAC track contains no decodable audio samples in its presentation edits.".into(),
+        );
     }
     Ok(Some(Mp4AudioPlan {
         config,
@@ -987,8 +979,7 @@ fn parse_aac_audio_specific_config(bytes: &[u8], esds: Mp4Box) -> Option<Vec<u8>
     if tag != 0x04 || decoder_start + 13 > decoder_end {
         return None;
     }
-    let (tag, config_start, config_end) =
-        descriptor(bytes, decoder_start + 13, decoder_end)?;
+    let (tag, config_start, config_end) = descriptor(bytes, decoder_start + 13, decoder_end)?;
     if tag != 0x05 || config_start >= config_end {
         return None;
     }
@@ -1002,7 +993,9 @@ fn descriptor(bytes: &[u8], offset: usize, end: usize) -> Option<(u8, usize, usi
     for _ in 0..4 {
         let byte = *bytes.get(cursor)?;
         cursor += 1;
-        length = length.checked_mul(128)?.checked_add((byte & 0x7f) as usize)?;
+        length = length
+            .checked_mul(128)?
+            .checked_add((byte & 0x7f) as usize)?;
         if byte & 0x80 == 0 {
             let payload_end = cursor.checked_add(length)?;
             if payload_end <= end {
@@ -1027,14 +1020,13 @@ fn build_audio_batches(mut chunks: Vec<AudioChunk>) -> Result<VecDeque<AudioBatc
             return Err("An encoded audio sample exceeds the browser audio batch limit.".into());
         }
         let chunk_end = chunk.offset.saturating_add(chunk.length as u64);
-        let should_join = current.as_ref().is_some_and(|batch| {
+        let joinable = current.as_mut().filter(|batch| {
             let batch_end = batch.offset.saturating_add(batch.length as u64);
             let gap = chunk.offset.saturating_sub(batch_end);
             let span = chunk_end.saturating_sub(batch.offset);
             gap <= MAX_AUDIO_SAMPLE_GAP_BYTES && span <= MAX_AUDIO_BATCH_BYTES
         });
-        if should_join {
-            let batch = current.as_mut().expect("batch exists");
+        if let Some(batch) = joinable {
             batch.length = (chunk_end - batch.offset) as u32;
             batch.chunks.push(chunk);
             continue;
@@ -1094,16 +1086,18 @@ fn parse_matroska_audio_track(bytes: &[u8]) -> Option<MatroskaAudioTrack> {
                 0xD7 => number = ebml_uint(bytes, item).unwrap_or(0),
                 0x83 => track_type = ebml_uint(bytes, item).unwrap_or(0),
                 0x86 => {
-                    codec = String::from_utf8_lossy(&bytes[item.payload_start..item.end]).into_owned()
+                    codec =
+                        String::from_utf8_lossy(&bytes[item.payload_start..item.end]).into_owned()
                 }
                 0xE1 => {
                     for audio in ebml_elements(bytes, item.payload_start, item.end) {
                         match audio.id {
                             0xB5 => {
-                                if let Some(value) = ebml_float(bytes, audio) {
-                                    if value.is_finite() && value > 0.0 {
-                                        sample_rate = value.round() as u32;
-                                    }
+                                if let Some(value) = ebml_float(bytes, audio)
+                                    && value.is_finite()
+                                    && value > 0.0
+                                {
+                                    sample_rate = value.round() as u32;
                                 }
                             }
                             0x9F => {
@@ -1122,7 +1116,6 @@ fn parse_matroska_audio_track(bytes: &[u8]) -> Option<MatroskaAudioTrack> {
         if track_type == 2 && number != 0 && codec == "A_OPUS" {
             return Some(MatroskaAudioTrack {
                 number,
-                codec,
                 sample_rate,
                 channels,
             });
@@ -1181,8 +1174,10 @@ fn parse_laced_packet_ranges(
         }
         2 => {
             let remaining = block.len().saturating_sub(cursor);
-            if remaining % lace_count != 0 {
-                return Err("Matroska fixed lacing does not divide the block payload evenly.".into());
+            if !remaining.is_multiple_of(lace_count) {
+                return Err(
+                    "Matroska fixed lacing does not divide the block payload evenly.".into(),
+                );
             }
             sizes.resize(lace_count - 1, remaining / lace_count);
         }
@@ -1263,14 +1258,24 @@ fn parse_mp4_header(bytes: &[u8], offset: u64, file_len: u64) -> Result<Mp4Heade
     if bytes.len() < 8 {
         return Err("MP4 box header is truncated.".into());
     }
-    let size32 = u32::from_be_bytes(bytes[0..4].try_into().expect("four bytes")) as u64;
-    let kind = bytes[4..8].try_into().expect("four bytes");
+    let size32 = u32::from_be_bytes(
+        bytes[0..4]
+            .try_into()
+            .map_err(|_| "MP4 box header is truncated.".to_string())?,
+    ) as u64;
+    let kind = bytes[4..8]
+        .try_into()
+        .map_err(|_| "MP4 box header is truncated.".to_string())?;
     let (size, header_size) = if size32 == 1 {
         if bytes.len() < 16 {
             return Err("Extended MP4 box header is truncated.".into());
         }
         (
-            u64::from_be_bytes(bytes[8..16].try_into().expect("eight bytes")),
+            u64::from_be_bytes(
+                bytes[8..16]
+                    .try_into()
+                    .map_err(|_| "MP4 box header is truncated.".to_string())?,
+            ),
             16_u64,
         )
     } else if size32 == 0 {
@@ -1329,11 +1334,10 @@ fn is_matroska_segment_child(id: u64) -> bool {
 }
 
 fn units_to_us(units: u64, timescale: u64) -> u64 {
-    if timescale == 0 {
-        0
-    } else {
-        units.saturating_mul(1_000_000) / timescale
-    }
+    units
+        .saturating_mul(1_000_000)
+        .checked_div(timescale)
+        .unwrap_or(0)
 }
 
 fn read_length(end: u64, offset: u64, wanted: u64) -> u32 {
@@ -1341,7 +1345,8 @@ fn read_length(end: u64, offset: u64, wanted: u64) -> u32 {
 }
 
 fn checked_read_length(length: u64) -> Result<u32, String> {
-    u32::try_from(length).map_err(|_| "Requested audio range is too large for one WASM transfer.".into())
+    u32::try_from(length)
+        .map_err(|_| "Requested audio range is too large for one WASM transfer.".into())
 }
 
 fn ensure_metadata_size(length: u64, label: &str) -> Result<(), String> {
@@ -1388,12 +1393,7 @@ pub unsafe extern "C" fn audio_demux_poll(handle: u32) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn audio_demux_supply(
-    handle: u32,
-    offset: u64,
-    ptr: u32,
-    len: u32,
-) -> u32 {
+pub unsafe extern "C" fn audio_demux_supply(handle: u32, offset: u64, ptr: u32, len: u32) -> u32 {
     let Some(session) = (unsafe { demux_mut(handle) }) else {
         return 0;
     };
@@ -1466,7 +1466,11 @@ mod tests {
         ];
         let batches = build_audio_batches(chunks).expect("batches");
         assert_eq!(batches.len(), 2);
-        assert!(batches.iter().all(|batch| batch.length as u64 <= MAX_AUDIO_BATCH_BYTES));
+        assert!(
+            batches
+                .iter()
+                .all(|batch| batch.length as u64 <= MAX_AUDIO_BATCH_BYTES)
+        );
     }
 
     fn mp4_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
@@ -1491,7 +1495,10 @@ mod tests {
             },
         ];
 
-        assert_eq!(map_mp4_edit_timestamp_us(96_000, 48_000, 1_000, &edits), None);
+        assert_eq!(
+            map_mp4_edit_timestamp_us(96_000, 48_000, 1_000, &edits),
+            None
+        );
         assert_eq!(
             map_mp4_edit_timestamp_us(144_000, 48_000, 1_000, &edits),
             Some(2_000_000)
@@ -1500,7 +1507,10 @@ mod tests {
             map_mp4_edit_timestamp_us(216_000, 48_000, 1_000, &edits),
             Some(3_500_000)
         );
-        assert_eq!(map_mp4_edit_timestamp_us(384_000, 48_000, 1_000, &edits), None);
+        assert_eq!(
+            map_mp4_edit_timestamp_us(384_000, 48_000, 1_000, &edits),
+            None
+        );
     }
 
     #[test]
@@ -1542,9 +1552,8 @@ mod tests {
     #[test]
     fn unknown_size_cluster_rewinds_to_sibling_cluster() {
         let file_len = 128_u64;
-        let unknown_cluster =
-            parse_ebml_header(&[0x1f, 0x43, 0xb6, 0x75, 0xff], 0, file_len)
-                .expect("unknown cluster");
+        let unknown_cluster = parse_ebml_header(&[0x1f, 0x43, 0xb6, 0x75, 0xff], 0, file_len)
+            .expect("unknown cluster");
         assert!(unknown_cluster.unknown_size);
 
         let mut demux = AudioDemux {
@@ -1593,5 +1602,4 @@ mod tests {
             Some(64)
         );
     }
-
 }

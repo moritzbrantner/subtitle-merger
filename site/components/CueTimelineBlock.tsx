@@ -150,6 +150,12 @@ export const CueTimelineBlock = memo(function CueTimelineBlock({
     }
   }
 
+  function startCommit(next: CueTiming) {
+    // onCommitTiming reports edit failures through the editor's error state; the preview is
+    // already reset in commitTiming's finally block, so nothing is left to handle here.
+    commitTiming(next).catch(() => undefined);
+  }
+
   function finishGesture(event: PointerEvent<HTMLButtonElement>, cancelled = false) {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) {
@@ -165,7 +171,7 @@ export const CueTimelineBlock = memo(function CueTimelineBlock({
     }
     const next = previewRef.current;
     if (next) {
-      void commitTiming(next);
+      startCommit(next);
     }
   }
 
@@ -184,7 +190,7 @@ export const CueTimelineBlock = memo(function CueTimelineBlock({
       timelineDurationMs,
       trackOffsetMs,
     );
-    void commitTiming(next);
+    startCommit(next);
   }
 
   function handleCueClick(event: MouseEvent<HTMLButtonElement>) {

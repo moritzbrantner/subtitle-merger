@@ -7,7 +7,17 @@ const timelineEditorSource = fileURLToPath(
   new URL('../node_modules/@moritzbrantner/timeline-editor/src/', import.meta.url),
 )
 
-export default defineConfig({
+// `--mode pages` builds the server-free editor that GitHub Pages publishes.
+const pagesBase = process.env.PAGES_BASE ?? '/'
+
+export default defineConfig(({ mode }) => ({
+  ...(mode === 'pages'
+    ? { base: pagesBase, build: { outDir: '../pages-dist', emptyOutDir: true } }
+    : {}),
+  define: {
+    // Browser assets are shared with the merge tool and published next to it.
+    'process.env.NEXT_PUBLIC_BASE_PATH': JSON.stringify(`${pagesBase}merge`),
+  },
   plugins: [react(), tailwindcss()],
   resolve: {
     dedupe: ['react', 'react-dom'],
@@ -45,4 +55,4 @@ export default defineConfig({
       '/api': process.env.VITE_BACKEND_URL || 'http://127.0.0.1:3000',
     },
   },
-})
+}))

@@ -1,6 +1,6 @@
+use super::document::{DocumentFormat, parse_document};
+use super::source_rewrite::serialize_changed_cues;
 use super::{clean_ass_text, push_json_string, return_json};
-use super::document::{parse_document, DocumentFormat};
-use super::source_rewrite::serialize_edited_document;
 
 const MAX_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_CUE_TEXT_BYTES: usize = 8 * 1024 * 1024;
@@ -35,15 +35,15 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn blob(&mut self, max_len: usize, label: &str) -> Result<&'a [u8], String> {
@@ -64,35 +64,39 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn parse_request(bytes: &[u8]) -> Result<(&[u8], CueEdit), String> {
-    let mut reader = Reader::new(bytes);
-    let source = reader.blob(MAX_SOURCE_BYTES, "Subtitle source")?;
+fn read_edit(reader: &mut Reader<'_>) -> Result<CueEdit, String> {
     let cue_index = reader.u32()? as usize;
     let start_ms = reader.u64()?;
     let end_ms = reader.u64()?;
     let raw_text = reader.string(MAX_CUE_TEXT_BYTES, "Cue text")?;
-    if !reader.finished() {
-        return Err("Cue edit input contains trailing bytes.".into());
-    }
-    Ok((
-        source,
-        CueEdit {
-            cue_index,
-            start_ms,
-            end_ms,
-            raw_text,
-        },
-    ))
+    Ok(CueEdit {
+        cue_index,
+        start_ms,
+        end_ms,
+        raw_text,
+    })
 }
 
-fn apply_edit(source: &[u8], edit: &CueEdit) -> Result<String, String> {
-    if edit.end_ms < edit.start_ms {
-        return Err("Cue end time must be greater than or equal to its start time.".into());
+fn parse_request(bytes: &[u8]) -> Result<(&[u8], Vec<CueEdit>), String> {
+    let mut reader = Reader::new(bytes);
+    let source = reader.blob(MAX_SOURCE_BYTES, "Subtitle source")?;
+    let mut edits = vec![read_edit(&mut reader)?];
+    // Single edits keep the original wire format. Full records may follow.
+    while !reader.finished() {
+        if reader.bytes.len() - reader.offset < 24 {
+            return Err("Cue edit input contains trailing bytes.".into());
+        }
+        edits.push(read_edit(&mut reader)?);
     }
-    if edit.raw_text.trim().is_empty() {
-        return Err("Cue text must not be empty.".into());
-    }
+    Ok((source, edits))
+}
 
+#[cfg(test)]
+fn apply_edit(source: &[u8], edit: &CueEdit) -> Result<String, String> {
+    apply_edits(source, std::slice::from_ref(edit))
+}
+
+fn apply_edits(source: &[u8], edits: &[CueEdit]) -> Result<String, String> {
     let mut document = parse_document(source);
     if !document.warnings.is_empty() {
         return Err(format!(
@@ -103,32 +107,50 @@ fn apply_edit(source: &[u8], edit: &CueEdit) -> Result<String, String> {
 
     let format = document.format.clone();
     let cue_count = document.cues.len();
-    let cue = document.cues.get_mut(edit.cue_index).ok_or_else(|| {
-        format!(
-            "Cue index {} is outside the document's {} cues.",
-            edit.cue_index, cue_count
-        )
-    })?;
+    let mut indices = Vec::with_capacity(edits.len());
+    for edit in edits {
+        if indices.last().is_some_and(|last| *last >= edit.cue_index) {
+            return Err("Cue edits must be unique and in source order.".into());
+        }
+        indices.push(edit.cue_index);
+        if edit.end_ms < edit.start_ms {
+            return Err("Cue end time must be greater than or equal to its start time.".into());
+        }
+        if edit.raw_text.trim().is_empty() {
+            return Err("Cue text must not be empty.".into());
+        }
 
-    cue.start_ms = edit.start_ms;
-    cue.end_ms = edit.end_ms;
-    cue.raw_text = edit.raw_text.clone();
-    cue.text = match format {
-        DocumentFormat::Ass | DocumentFormat::Ssa => clean_ass_text(edit.raw_text.trim()),
-        DocumentFormat::Srt | DocumentFormat::WebVtt => edit.raw_text.clone(),
-    };
+        let cue = document.cues.get_mut(edit.cue_index).ok_or_else(|| {
+            format!(
+                "Cue index {} is outside the document's {} cues.",
+                edit.cue_index, cue_count
+            )
+        })?;
 
-    let content = serialize_edited_document(source, &document, edit.cue_index)?;
+        cue.start_ms = edit.start_ms;
+        cue.end_ms = edit.end_ms;
+        cue.raw_text = edit.raw_text.clone();
+        cue.text = match format {
+            DocumentFormat::Ass | DocumentFormat::Ssa => clean_ass_text(edit.raw_text.trim()),
+            DocumentFormat::Srt | DocumentFormat::WebVtt => edit.raw_text.clone(),
+        };
+    }
+    let content = serialize_changed_cues(source, &document, &indices)?;
     let reparsed = parse_document(content.as_bytes());
-    let reparsed_cue = reparsed.cues.get(edit.cue_index);
     let edit_roundtrips = reparsed.warnings.is_empty()
         && reparsed.format == document.format
         && reparsed.cues.len() == cue_count
-        && reparsed_cue.is_some_and(|cue| {
-            cue.start_ms == edit.start_ms
-                && cue.end_ms == edit.end_ms
-                && cue.raw_text == edit.raw_text
-        });
+        && reparsed
+            .cues
+            .iter()
+            .zip(&document.cues)
+            .all(|(cue, target)| {
+                cue.start_ms == target.start_ms
+                    && cue.end_ms == target.end_ms
+                    && cue.raw_text == target.raw_text
+                    && cue.identifier == target.identifier
+                    && cue.settings == target.settings
+            });
     if !edit_roundtrips {
         return Err(
             "This cue edit cannot be represented losslessly in the source subtitle format. Remove structural blank lines or unsupported source formatting and try again."
@@ -161,7 +183,7 @@ pub unsafe extern "C" fn edit_subtitle_document(ptr: u32, len: u32) -> u64 {
         unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }
     };
 
-    let result = parse_request(bytes).and_then(|(source, edit)| apply_edit(source, &edit));
+    let result = parse_request(bytes).and_then(|(source, edits)| apply_edits(source, &edits));
     return_json(match result {
         Ok(content) => success_json(&content),
         Err(message) => error_json(&message),
@@ -235,8 +257,7 @@ mod tests {
     #[test]
     fn rejects_srt_text_that_escapes_the_cue_block() {
         let source = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n\n";
-        let error = apply_edit(source, &edit(0, 1_000, 2_000, "first\n\nsecond"))
-            .unwrap_err();
+        let error = apply_edit(source, &edit(0, 1_000, 2_000, "first\n\nsecond")).unwrap_err();
 
         assert!(error.contains("cannot be represented losslessly"));
     }
@@ -261,11 +282,28 @@ mod tests {
     #[test]
     fn refuses_to_edit_a_source_document_that_was_parsed_lossily() {
         let source = b"1\n00:00:01,000 --> 00:00:02,000\nKeep me\n\nbroken block without timing\n";
-        let error = apply_edit(source, &edit(0, 1_100, 2_100, "Edited"))
-            .unwrap_err();
+        let error = apply_edit(source, &edit(0, 1_100, 2_100, "Edited")).unwrap_err();
 
         assert!(error.contains("cannot be edited losslessly"));
         assert!(error.contains("Skipped an SRT block without a timing line."));
+    }
+
+    #[test]
+    fn bulk_edits_keep_notes_and_fail_atomically() {
+        let source=b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA\n\nNOTE between\n\n00:00:02.000 --> 00:00:03.000\nB\n\n";
+        let both = apply_edits(
+            source,
+            &[edit(0, 1000, 1900, "One"), edit(1, 2100, 3000, "Two")],
+        )
+        .unwrap();
+        assert!(both.contains("One\n\nNOTE between\n\n00:00:02.100 --> 00:00:03.000\nTwo"));
+        assert!(
+            apply_edits(
+                source,
+                &[edit(0, 1000, 1900, "One"), edit(1, 2100, 3000, "")]
+            )
+            .is_err()
+        );
     }
 
     #[test]

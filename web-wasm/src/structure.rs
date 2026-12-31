@@ -1,4 +1,6 @@
-use super::document::{parse_document, serialize_document, DocumentCue, DocumentFormat, SubtitleDocument};
+use super::document::{
+    DocumentCue, DocumentFormat, SubtitleDocument, parse_document, serialize_document,
+};
 use super::source_rewrite::{serialize_merged_document, serialize_split_document};
 use super::{clean_ass_text, push_json_string, return_json};
 
@@ -26,15 +28,15 @@ impl<'a> Reader<'a> {
     }
 
     fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("four-byte slice"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("eight-byte slice"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(
+            |_| "Binary input ended unexpectedly.".to_string(),
+        )?))
     }
 
     fn source(&mut self) -> Result<&'a [u8], String> {
@@ -130,17 +132,25 @@ fn apply_split(
     let format = document.format.clone();
     let cue_count = document.cues.len();
     let original = document.cues.get(cue_index).cloned().ok_or_else(|| {
-        format!(
-            "Cue index {cue_index} is outside the document's {cue_count} cues."
-        )
+        format!("Cue index {cue_index} is outside the document's {cue_count} cues.")
     })?;
     if split_ms <= original.start_ms || split_ms >= original.end_ms {
         return Err("Split time must be strictly inside the cue timing range.".into());
     }
-    let split_byte = utf16_offset_to_byte(&original.raw_text, text_offset_utf16)
-        .ok_or_else(|| "Split text offset does not land on a UTF-16 character boundary.".to_string())?;
-    let left_raw = original.raw_text[..split_byte].to_string();
-    let right_raw = original.raw_text[split_byte..].to_string();
+    let split_byte =
+        utf16_offset_to_byte(&original.raw_text, text_offset_utf16).ok_or_else(|| {
+            "Split text offset does not land on a UTF-16 character boundary.".to_string()
+        })?;
+    let (left, right) = original.raw_text.split_at(split_byte);
+    // SRT and WebVTT trim each block on parse. Replace a word separator
+    // at the cursor with the new cue boundary before validating the round trip.
+    let (left_raw, right_raw) = match format {
+        DocumentFormat::Srt | DocumentFormat::WebVtt => (
+            left.trim_end_matches([' ', '\t']).to_string(),
+            right.trim_start_matches([' ', '\t']).to_string(),
+        ),
+        _ => (left.to_string(), right.to_string()),
+    };
     if left_raw.trim().is_empty() || right_raw.trim().is_empty() {
         return Err("Split text must leave non-empty text on both sides of the cursor.".into());
     }
@@ -200,10 +210,17 @@ fn field_index(fields: &[String], name: &str, fallback: usize) -> usize {
         .unwrap_or(fallback)
 }
 
-fn ass_metadata_matches(document: &SubtitleDocument, left: &DocumentCue, right: &DocumentCue) -> bool {
+fn ass_metadata_matches(
+    document: &SubtitleDocument,
+    left: &DocumentCue,
+    right: &DocumentCue,
+) -> bool {
     let mut left_values = left.ass_values.clone();
     let mut right_values = right.ass_values.clone();
-    let width = left_values.len().max(right_values.len()).max(document.ass_event_format.len());
+    let width = left_values
+        .len()
+        .max(right_values.len())
+        .max(document.ass_event_format.len());
     left_values.resize(width, String::new());
     right_values.resize(width, String::new());
     let start_index = field_index(&document.ass_event_format, "Start", 1);
@@ -246,13 +263,13 @@ fn apply_merge(source: &[u8], cue_index: usize) -> Result<String, String> {
     let format = document.format.clone();
     let cue_count = document.cues.len();
     let left = document.cues.get(cue_index).cloned().ok_or_else(|| {
-        format!(
-            "Cue index {cue_index} is outside the document's {cue_count} cues."
-        )
+        format!("Cue index {cue_index} is outside the document's {cue_count} cues.")
     })?;
-    let right = document.cues.get(cue_index + 1).cloned().ok_or_else(|| {
-        "Merge requires a following cue in source order.".to_string()
-    })?;
+    let right = document
+        .cues
+        .get(cue_index + 1)
+        .cloned()
+        .ok_or_else(|| "Merge requires a following cue in source order.".to_string())?;
     if !merge_metadata_is_compatible(&document, &left, &right) {
         return Err(
             "The adjacent cues carry different source metadata, so merging them would discard supported subtitle semantics."
@@ -292,8 +309,7 @@ fn apply_merge(source: &[u8], cue_index: usize) -> Result<String, String> {
         });
     if !merge_roundtrips {
         return Err(
-            "This cue merge cannot be represented losslessly in the source subtitle format."
-                .into(),
+            "This cue merge cannot be represented losslessly in the source subtitle format.".into(),
         );
     }
 
@@ -321,8 +337,8 @@ pub unsafe extern "C" fn split_subtitle_cue(ptr: u32, len: u32) -> u64 {
     } else {
         unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }
     };
-    let result = parse_split_request(bytes)
-        .and_then(|(source, cue_index, split_ms, text_offset_utf16)| {
+    let result =
+        parse_split_request(bytes).and_then(|(source, cue_index, split_ms, text_offset_utf16)| {
             apply_split(source, cue_index, split_ms, text_offset_utf16)
         });
     return_json(match result {
@@ -338,8 +354,8 @@ pub unsafe extern "C" fn merge_subtitle_cues(ptr: u32, len: u32) -> u64 {
     } else {
         unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }
     };
-    let result = parse_merge_request(bytes)
-        .and_then(|(source, cue_index)| apply_merge(source, cue_index));
+    let result =
+        parse_merge_request(bytes).and_then(|(source, cue_index)| apply_merge(source, cue_index));
     return_json(match result {
         Ok(content) => success_json(&content),
         Err(message) => error_json(&message),
@@ -364,6 +380,21 @@ mod tests {
         assert!(output.contains("1\n00:00:01,000"));
         assert!(output.contains("2\n00:00:02,000"));
         assert!(output.contains("3\n00:00:04,000"));
+    }
+
+    #[test]
+    fn split_replaces_a_word_separator_with_the_cue_boundary() {
+        for source in [
+            "1\n00:00:00,000 --> 00:00:02,000\nHello world\n",
+            "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello world\n",
+        ] {
+            for cursor in [5, 6] {
+                let content = apply_split(source.as_bytes(), 0, 1000, cursor).unwrap();
+                let parsed = parse_document(content.as_bytes());
+                assert_eq!(parsed.cues[0].raw_text, "Hello");
+                assert_eq!(parsed.cues[1].raw_text, "world");
+            }
+        }
     }
 
     #[test]

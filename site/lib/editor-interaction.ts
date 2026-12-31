@@ -20,10 +20,17 @@ export function clampCuePlacement(placement: CuePlacement): CuePlacement {
   };
 }
 
-export function defaultCuePlacement(trackIndex: number): CuePlacement {
+/**
+ * Stacks tracks upwards from the bottom of the picture. Each entry is the number of text lines
+ * a track shows; the last entry is the track being placed, the others are below it.
+ */
+export function defaultCuePlacement(textLines: number[]): CuePlacement {
+  const own = textLines.at(-1) ?? 1;
+  const below = textLines.slice(0, -1);
+  const extraLinesBelow = below.reduce((sum, lines) => sum + Math.max(0, lines - 1), 0);
   return clampCuePlacement({
     xPercent: 50,
-    yPercent: 82 - Math.max(0, trackIndex) * 7,
+    yPercent: 82 - below.length * 12 - extraLinesBelow * 8 - Math.max(0, own - 1) * 4,
   });
 }
 

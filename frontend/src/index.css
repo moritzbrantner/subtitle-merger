@@ -1,74 +1,69 @@
-:root {
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color-scheme: light;
-  --app-bg: #f7f8f5;
-  --surface: #ffffff;
-  --surface-raised: #f1f4f1;
-  --input-bg: #ffffff;
-  --text: #17201c;
-  --text-soft: #39443f;
-  --muted: #68736d;
-  --border: rgba(23, 32, 28, 0.16);
-  --border-strong: #a9b2ad;
-  --accent: #215f9d;
-  --accent-strong: #174d82;
-  --accent-subtle: rgba(33, 95, 157, 0.11);
-  --focus: rgba(33, 95, 157, 0.34);
-  --error-bg: #fff0f0;
-  --error-border: #d98b8b;
-  --error-text: #7f2020;
-  --warning-bg: #fff8e6;
-  --warning-border: #d2aa50;
-  --warning-text: #694b0d;
-  --info-bg: #edf5ff;
-  --info-border: #8bb5df;
-  --info-text: #174d82;
-  --overlay: rgba(15, 18, 23, 0.56);
-  --shadow: rgba(20, 28, 24, 0.18);
-  --video-bg: #000000;
-  color: var(--text);
-  background: var(--app-bg);
-}
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@reference "@moritzbrantner/ui/studio/styles.css";
+@source "../../node_modules/@moritzbrantner/timeline-editor/src/**/*.{ts,tsx}";
 
+:root {
+  --radius: 0px;
+  --ui-radius-control: 2px;
+  --ui-radius-overlay: 2px;
+  --ui-radius-surface: 0px;
+  --ui-radius-pill: 2px;
+  --ui-control-height-xs: 22px;
+  --ui-control-height-sm: 26px;
+  --ui-control-height-md: 28px;
+  --ui-control-height-lg: 32px;
+  --ui-toolbar-padding-x: 6px;
+  --ui-toolbar-padding-y: 2px;
+  --ui-toolbar-min-height: 30px;
+  --ui-toolbar-gap: 4px;
+  --font-heading-app: ui-sans-serif, system-ui, sans-serif;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+  --app-bg: #f5f6fb;
+  --surface: #fff;
+  --surface-raised: #f5f5fb;
+  --text: #202237;
+  --quiet: #656880;
+  --line: #dedfeb;
+  --line-strong: #c9cadd;
+  --brand: #6245d7;
+  --brand-fill: #6548dc;
+  --tint: #f1eeff;
+  --error-text: #af243e;
+  --warning-text: #855407;
+  --video-bg: #101114;
+  --background: var(--app-bg);
+  --card: var(--surface);
+  --border: var(--line);
+  --foreground: var(--text);
+  --muted: var(--surface-raised);
+  --muted-foreground: var(--quiet);
+  --primary: var(--brand-fill);
+  --primary-foreground: white;
+  --ring: var(--brand);
+}
 :root[data-theme='dark'] {
   color-scheme: dark;
   --app-bg: #101114;
-  --surface: #181a1f;
-  --surface-raised: #20232a;
-  --input-bg: #0f1217;
-  --text: #f5f7fa;
-  --text-soft: #d7dce4;
-  --muted: #98a2b3;
-  --border: rgba(255, 255, 255, 0.12);
-  --border-strong: #4b5565;
-  --accent: #56a3ff;
-  --accent-strong: #1d5f9f;
-  --accent-subtle: rgba(86, 163, 255, 0.18);
-  --focus: rgba(86, 163, 255, 0.32);
-  --error-bg: rgba(110, 24, 24, 0.42);
-  --error-border: rgba(255, 110, 110, 0.45);
-  --error-text: #ffd5d5;
-  --warning-bg: rgba(105, 72, 10, 0.35);
-  --warning-border: rgba(245, 190, 72, 0.42);
-  --warning-text: #ffe8ad;
-  --info-bg: rgba(29, 95, 159, 0.2);
-  --info-border: rgba(86, 163, 255, 0.32);
-  --info-text: #d5e8ff;
-  --overlay: rgba(0, 0, 0, 0.62);
-  --shadow: rgba(0, 0, 0, 0.48);
+  --surface: #202227;
+  --surface-raised: #2c2f35;
+  --text: #eef0f6;
+  --quiet: #abb2bf;
+  --line: #383b43;
+  --line-strong: #4b505b;
+  --brand: #a59aff;
+  --brand-fill: #6653db;
+  --tint: #34334f;
+  --error-text: #ff9aab;
+  --warning-text: #ffd698;
 }
-
 * {
   box-sizing: border-box;
 }
-
 body {
   margin: 0;
   background: var(--app-bg);
+  color: var(--text);
 }

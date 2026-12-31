@@ -23,17 +23,18 @@ use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, SeekFrom},
 };
 use tokio_util::io::ReaderStream;
-use tower_http::{
-    cors::{Any, CorsLayer},
-    trace::TraceLayer,
-};
+use tower_http::trace::TraceLayer;
 use tracing_subscriber::{EnvFilter, fmt};
 use uuid::Uuid;
 
 mod generation;
+mod media;
 
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "vtt", "webvtt", "ass", "ssa"];
-const VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "mov", "webm", "mkv", "avi"];
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mp4", "m4v", "mov", "webm", "mkv", "avi", "mp3", "wav", "flac", "ogg", "m4a", "aac", "opus",
+    "aiff", "wma", "m4b", "mka", "ts", "wmv", "mpg",
+];
 const INFIX_TRIM_CHARS: &[char] = &[' ', '.', '-', '_'];
 
 #[derive(Clone)]
@@ -77,6 +78,7 @@ impl AppState {
 
 #[derive(Clone)]
 struct RegisteredFile {
+    workspace: Option<Arc<tempfile::TempDir>>,
     path: PathBuf,
     mime_type: String,
     kind: RegisteredFileKind,
@@ -112,6 +114,9 @@ struct VideoLoadResponse {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LoadedVideo {
+    frame_rate: Option<f64>,
+    has_audio: bool,
+    audio_url: String,
     id: String,
     filename: String,
     stem: String,
@@ -198,23 +203,23 @@ impl IntoResponse for AppError {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), String> {
     init_tracing();
 
     let addr = env::var("SERVER_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:3000".to_string())
         .parse::<SocketAddr>()
-        .expect("SERVER_ADDR must be a valid socket address");
+        .map_err(|error| format!("SERVER_ADDR must be a valid socket address: {error}"))?;
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .expect("failed to bind backend listener");
+        .map_err(|error| format!("failed to bind backend listener on {addr}: {error}"))?;
 
     tracing::info!("backend listening on http://{addr}");
 
     axum::serve(listener, app())
         .await
-        .expect("backend server failed");
+        .map_err(|error| format!("backend server failed: {error}"))
 }
 
 fn app() -> Router {
@@ -226,22 +231,41 @@ fn app_with_state(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/video-picks", post(pick_video))
         .route("/api/video-loads", post(create_video_load))
-        .route("/api/media/{id}", get(get_media))
+        .route("/api/media-imports", post(media::import))
+        .route("/api/media/{id}", get(get_media).delete(media::release))
+        .route("/api/media/{id}/audio", get(media::audio_window))
         .route("/api/subtitles/{id}", get(get_subtitle_text))
         .route("/api/generation-preflight", get(generation::preflight))
         .route("/api/subtitle-sessions", post(generation::create_session))
-        .route("/api/subtitle-sessions/{id}", delete(generation::delete_session))
+        .route(
+            "/api/subtitle-sessions/{id}",
+            delete(generation::delete_session),
+        )
         .route("/api/subtitle-jobs", post(generation::create_job))
-        .route("/api/subtitle-jobs/{id}", get(generation::get_job).delete(generation::cancel_job))
+        .route(
+            "/api/subtitle-jobs/{id}",
+            get(generation::get_job).delete(generation::cancel_job),
+        )
         .route("/api/subtitle-jobs/{id}/events", get(generation::events))
         .with_state(state)
-        .layer(
-            CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods(Any)
-                .allow_headers(Any),
-        )
+        // Browser requests come through the editor's same-origin Vite proxy.
+        // Reject cross-site form posts before allocating storage or starting FFmpeg.
+        .layer(axum::middleware::from_fn(local_browser_requests))
         .layer(TraceLayer::new_for_http())
+}
+
+async fn local_browser_requests(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if request
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|site| site != "same-origin" && site != "none")
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
 }
 
 fn init_tracing() {
@@ -262,23 +286,28 @@ async fn create_video_load(
     State(state): State<AppState>,
     Json(request): Json<VideoLoadRequest>,
 ) -> Result<Json<VideoLoadResponse>, AppError> {
-    load_video_path(&state, Path::new(request.path.trim())).map(Json)
+    load_video_path(&state, Path::new(request.path.trim()))
+        .await
+        .map(Json)
 }
 
 async fn pick_video(State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("Open video")
-        .add_filter("Video files", VIDEO_EXTENSIONS)
+        .set_title("Open media")
+        .add_filter("Audio and video", VIDEO_EXTENSIONS)
         .pick_file()
         .await
     else {
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
 
-    Ok(Json(load_video_path(&state, file.path())?).into_response())
+    Ok(Json(load_video_path(&state, file.path()).await?).into_response())
 }
 
-fn load_video_path(state: &AppState, input_path: &Path) -> Result<VideoLoadResponse, AppError> {
+async fn load_video_path(
+    state: &AppState,
+    input_path: &Path,
+) -> Result<VideoLoadResponse, AppError> {
     let raw_path = input_path.as_os_str().to_string_lossy();
 
     if raw_path.is_empty() {
@@ -290,14 +319,14 @@ fn load_video_path(state: &AppState, input_path: &Path) -> Result<VideoLoadRespo
     }
 
     if !input_path.exists() {
-        return Err(AppError::not_found("video file does not exist"));
+        return Err(AppError::not_found("media file does not exist"));
     }
 
     let canonical_video_path = input_path
         .canonicalize()
-        .map_err(|_| AppError::not_found("video file does not exist"))?;
+        .map_err(|_| AppError::not_found("media file does not exist"))?;
     let metadata = fs::metadata(&canonical_video_path)
-        .map_err(|_| AppError::bad_request("video path cannot be read"))?;
+        .map_err(|_| AppError::bad_request("media path cannot be read"))?;
 
     if !metadata.is_file() {
         return Err(AppError::bad_request("path must point to a file"));
@@ -322,16 +351,29 @@ fn load_video_path(state: &AppState, input_path: &Path) -> Result<VideoLoadRespo
 
     let (subtitle_candidates, warnings) = find_subtitle_siblings(parent_dir, &video_stem)?;
 
-    let video_id = state.register_file(RegisteredFile {
+    let original = RegisteredFile {
+        workspace: None,
         path: canonical_video_path,
-        mime_type: video_mime_type.clone(),
+        mime_type: video_mime_type,
         kind: RegisteredFileKind::Video,
-    })?;
+    };
+    // Path-based preview remains usable with browser codecs when local tools are missing.
+    let (file, frame_rate, has_audio) =
+        match media::prepare(original.clone(), &video_extension).await {
+            Ok(info) => info,
+            Err(error) => {
+                tracing::debug!(message = %error.message, "using browser metadata for local path");
+                (original, None, true)
+            }
+        };
+    let video_mime_type = file.mime_type.clone();
+    let video_id = state.register_file(file)?;
 
     let mut subtitles = Vec::with_capacity(subtitle_candidates.len());
 
     for candidate in subtitle_candidates {
         let id = state.register_file(RegisteredFile {
+            workspace: None,
             path: candidate.path,
             mime_type: candidate.mime_type.clone(),
             kind: RegisteredFileKind::Subtitle,
@@ -351,6 +393,9 @@ fn load_video_path(state: &AppState, input_path: &Path) -> Result<VideoLoadRespo
     Ok(VideoLoadResponse {
         load_id: Uuid::new_v4().to_string(),
         video: LoadedVideo {
+            frame_rate,
+            has_audio,
+            audio_url: format!("/api/media/{video_id}/audio"),
             media_url: media_url(&video_id),
             id: video_id,
             filename: video_filename,
@@ -611,6 +656,12 @@ fn file_stem(path: &Path) -> Result<String, AppError> {
 fn video_mime_type(extension: &str) -> String {
     match extension {
         "mp4" | "m4v" => "video/mp4",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ogg" | "opus" => "audio/ogg",
+        "m4a" | "m4b" => "audio/mp4",
+        "aac" => "audio/aac",
         "mov" => "video/quicktime",
         "webm" => "video/webm",
         "mkv" => "video/x-matroska",
@@ -945,5 +996,102 @@ mod tests {
             .to_bytes();
 
         assert_eq!(&bytes[..], b"2345");
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn rejects_invalid_imports_without_registering_partial_files() {
+        let mut state = AppState::new();
+        state.generation.max_upload_bytes = 8;
+        let routes = app_with_state(state.clone());
+        for (name, site, size, expected) in [
+            ("audio.wav", "cross-site", 1, StatusCode::FORBIDDEN),
+            ("..%2Fname.mov", "same-origin", 4, StatusCode::BAD_REQUEST),
+            ("interview.wav", "same-origin", 9, StatusCode::BAD_REQUEST),
+            (
+                "invalid.mp4",
+                "same-origin",
+                4,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ),
+        ] {
+            let response = routes
+                .clone()
+                .oneshot(
+                    Request::post(format!("/api/media-imports?filename={name}"))
+                        .header("sec-fetch-site", site)
+                        .body(Body::from(vec![0; size]))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            assert!(state.registry.read().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn audio_import_streams_beyond_default_body_limit_and_releases_storage() {
+        let state = AppState::new();
+        let routes = app_with_state(state.clone());
+        let mut bytes = vec![0; 2_400_000];
+        bytes[..44].copy_from_slice(b"RIFF\x24\x9f\x24\x00WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data\0\x9f\x24\0");
+        let response = routes
+            .clone()
+            .oneshot(
+                Request::post("/api/media-imports?filename=lecture.wav")
+                    .body(Body::from(bytes))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let value: serde_json::Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(value["video"]["mimeType"], "audio/wav");
+        let id = value["video"]["id"].as_str().unwrap();
+        let path = state.get_file(id).ok().unwrap().path;
+        assert!(path.exists());
+        assert_eq!(value["video"]["hasAudio"], true);
+        let audio_url = value["video"]["audioUrl"].as_str().unwrap();
+        for (length, expected) in [(500, StatusCode::OK), (120_001, StatusCode::BAD_REQUEST)] {
+            let response = routes
+                .clone()
+                .oneshot(
+                    Request::get(format!("{audio_url}?start=100&length={length}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                assert!(body.starts_with(b"RIFF"));
+                assert!((8000..8192).contains(&body.len()));
+            }
+        }
+        let job_media = state.get_file(id).ok().unwrap();
+        let response = routes
+            .oneshot(
+                Request::delete(format!("/api/media/{id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(state.get_file(id).is_err());
+        assert!(path.exists(), "an active job still owns its source");
+        drop(job_media);
+        assert!(!path.exists());
     }
 }

@@ -46,14 +46,18 @@ export type SubtitleJob = {
   state: SubtitleJobState
   phase: SubtitleJobPhase
   progress: number
+  /** Finished share of the current phase, when it can be measured. */
+  percent?: number
   message: string
   sourceTrack: GeneratedTrack | null
   translationTrack: GeneratedTrack | null
+  additionalTranslationTracks?: GeneratedTrack[]
 }
 
 export type SubtitleJobProgress = {
   state: 'running'
   phase: SubtitleJobPhase
+  percent?: number
 }
 
 export type SubtitleJobUpdate =

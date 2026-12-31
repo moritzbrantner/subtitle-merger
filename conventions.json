@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "registry": "coding-agent-conventions",
+  "modules": [
+    "moritzbrantner-ui",
+    "nextjs",
+    "playwright",
+    "react",
+    "rust",
+    "typescript",
+    "vite",
+    "vitest",
+    "dependencies",
+    "environment",
+    "git"
+  ]
+}

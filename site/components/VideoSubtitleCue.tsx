@@ -12,7 +12,17 @@ import {
   type CuePlacement,
 } from "../lib/editor-interaction";
 
+import { TimedText } from "../shared/TimedText";
+import { positionTransform, type Karaoke } from "../shared/cue-effects";
+import { previewStyle, type SubtitleStyle } from "../shared/subtitle-style";
+
 type Props = {
+  moving: boolean;
+  elapsed: number;
+  duration: number;
+  opacity: number;
+  karaoke: Karaoke | undefined;
+  style: SubtitleStyle;
   trackId: string;
   trackTitle: string;
   cueIndex: number;
@@ -41,6 +51,12 @@ type DragGesture = {
 };
 
 export function VideoSubtitleCue({
+  moving,
+  elapsed,
+  duration,
+  opacity,
+  karaoke,
+  style,
   trackId,
   trackTitle,
   cueIndex,
@@ -124,7 +140,11 @@ export function VideoSubtitleCue({
 
     const next = previewRef.current;
     setPreviewPlacement(undefined);
-    if (!cancelled && next) {
+    if (
+      !cancelled &&
+      next &&
+      (next.xPercent !== gesture.placement.xPercent || next.yPercent !== gesture.placement.yPercent)
+    ) {
       onMove(next);
     }
   }
@@ -170,6 +190,13 @@ export function VideoSubtitleCue({
       ref={shellRef}
       className={`video-subtitle-cue-shell${selected ? " is-selected" : ""}${editing ? " is-editing" : ""}`}
       style={{
+        transform: moving
+          ? positionTransform(style.alignment)
+          : style.alignment.endsWith("left")
+            ? "translate(0,-50%)"
+            : style.alignment.endsWith("right")
+              ? "translate(-100%,-50%)"
+              : undefined,
         left: `${displayedPlacement.xPercent}%`,
         top: `${displayedPlacement.yPercent}%`,
       }}
@@ -206,6 +233,15 @@ export function VideoSubtitleCue({
       ) : (
         <button
           className="video-subtitle-cue"
+          style={{
+            ...previewStyle(style),
+            opacity,
+            textAlign: style.alignment.endsWith("left")
+              ? "left"
+              : style.alignment.endsWith("right")
+                ? "right"
+                : "center",
+          }}
           type="button"
           disabled={busy}
           aria-pressed={selected}
@@ -223,7 +259,13 @@ export function VideoSubtitleCue({
           onPointerUp={finishDrag}
           onPointerCancel={(event) => finishDrag(event, true)}
         >
-          {text}
+          <TimedText
+            text={text}
+            elapsed={elapsed}
+            duration={duration}
+            karaoke={karaoke}
+            color={style.color}
+          />
         </button>
       )}
     </div>

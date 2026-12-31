@@ -28,7 +28,7 @@ function restoreFileMenuFocus(event: Event) {
   const fileButton = window.document.querySelector<HTMLElement>(
     'button[aria-controls="file-menu"]',
   )
-  if (!fileButton) return
+  if (!fileButton) { return }
 
   event.preventDefault()
   fileButton.focus()
@@ -79,7 +79,7 @@ export function VideoPathDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose()
+        if (!nextOpen) { onClose() }
       }}
     >
       <DialogContent

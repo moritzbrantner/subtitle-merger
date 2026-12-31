@@ -5,17 +5,24 @@
 }
 
 .heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 18px;
   padding: 14px;
+  cursor: pointer;
+}
+
+.heading:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.panel[open] > .heading {
   border-bottom: 1px solid var(--border);
 }
 
-.heading div {
-  display: grid;
+.heading > span {
+  display: inline-grid;
   gap: 4px;
+  max-width: calc(100% - 24px);
+  vertical-align: top;
 }
 
 .heading strong {

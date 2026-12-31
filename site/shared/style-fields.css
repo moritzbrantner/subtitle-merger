@@ -1,0 +1,134 @@
+.subtitle-styles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+}
+.subtitle-styles label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 4px;
+}
+.subtitle-styles small {
+  color: var(--quiet, var(--muted));
+  font-size: 11px;
+}
+:is(.editor-sidebar, .workbench) .subtitle-styles :is(input, select, button) {
+  border: 1px solid var(--border);
+  border-radius: 1px;
+  font-size: 12px;
+  color: var(--text);
+  height: 27px;
+  min-height: 27px;
+  width: auto;
+  max-width: 142px;
+  padding: 1px 5px;
+  background: var(--app-bg, var(--background));
+}
+:is(.editor-sidebar, .workbench) .subtitle-styles input[type='number'] {
+  width: 58px;
+}
+:is(.editor-sidebar, .workbench) .subtitle-styles input[type='color'] {
+  width: 30px;
+  padding: 1px;
+  cursor: pointer;
+}
+:is(.editor-sidebar, .workbench) .subtitle-styles button[aria-pressed] {
+  width: 27px;
+}
+:is(.editor-sidebar, .workbench) .subtitle-styles .bold {
+  font-weight: 800;
+}
+.subtitle-styles .italic {
+  font-style: italic;
+}
+.subtitle-styles .underline {
+  text-decoration: underline;
+}
+:is(.editor-sidebar, .workbench) .subtitle-styles button[aria-pressed='true'] {
+  background: var(--brand-fill, var(--accent));
+  color: var(--primary-foreground, var(--background));
+}
+.subtitle-styles [data-custom='true'] {
+  box-shadow: inset 0 -2px var(--brand, var(--accent));
+}
+.cue-effects .effect-ruler,
+.effect-row,
+.effect-words {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.effect-row,
+.effect-row > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.cue-effects .effect-ruler input[type='range'] {
+  flex: 1;
+  min-width: 42px;
+  max-width: none;
+  height: 18px;
+  min-height: 18px;
+  accent-color: var(--brand, var(--accent));
+}
+.cue-effects output {
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet, var(--muted));
+}
+.cue-effects output[data-mismatch='true'] {
+  color: var(--warning-text, var(--warning));
+}
+.effect-words {
+  overflow-x: auto;
+  padding: 2px 0 6px;
+}
+.effect-words label {
+  flex-direction: column;
+  padding: 0;
+  gap: 2px;
+}
+.effect-words span {
+  max-width: 66px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.editor-sidebar, .workbench) .cue-effects input[type='number'] {
+  width: 66px;
+}
+:is(.editor-sidebar, .workbench) .cue-effects input[type='checkbox'] {
+  width: 14px;
+  margin: 0;
+  accent-color: var(--brand, var(--accent));
+}
+:is(.editor-sidebar, .workbench) .cue-tools input[type='number'] {
+  width: 80px;
+}
+:is(.editor-sidebar, .workbench) .cue-tools input:is([type='text'], [type='search']) {
+  min-width: 85px;
+  flex: 1;
+  max-width: 270px;
+}
+.cue-tools [role='alert'] {
+  color: var(--error-text, var(--danger));
+}
+.cue-tools button:disabled {
+  opacity: 0.55;
+}
+.cue-tools .effect-row {
+  flex-wrap: wrap;
+}

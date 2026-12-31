@@ -1,0 +1,1 @@
+Merge two subtitle files into one: a video frame with an English line above its German translation.
