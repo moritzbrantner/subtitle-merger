@@ -58,6 +58,20 @@ test('opens, validates, and cancels the absolute-path dialog from the keyboard',
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(fileButton).toBeFocused()
+
+  // Reopening during the closing animation starts a fresh dialog that stays open.
+  await openVideoPathDialog(page)
+  await expect(pathInput).toBeFocused()
+  await pathInput.press('Escape')
+  await page.evaluate(async () => {
+    for (const selector of ['[aria-controls="file-menu"]', '#file-menu [role="menuitem"]:nth-child(2)']) {
+      const element = document.querySelector<HTMLElement>(selector)!
+      element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }))
+      element.click()
+      await new Promise(requestAnimationFrame)
+    }
+  })
+  await expect(pathInput).toBeFocused()
 })
 
 test('loads a Reference Video by absolute path with an observable loading state', async ({ page }) => {
