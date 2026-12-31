@@ -118,16 +118,8 @@ export function adjacentLine(track: TimedTrack, positionMs: number, direction: -
   return nearest;
 }
 
-/**
- * How many tracks are shown below this one. ASS export stacks the first track at the bottom;
- * SRT and WebVTT export write the first track as the top line.
- */
-export function linesBelow(
-  tracks: Pick<Track, "id" | "enabled">[],
-  trackId: string,
-  format: ExportFormat,
-) {
+/** How many tracks are shown below this one. Every export format writes the first track as the top line. */
+export function linesBelow(tracks: Pick<Track, "id" | "enabled">[], trackId: string) {
   const included = tracks.filter((track) => track.enabled || track.id === trackId);
-  const index = included.findIndex((track) => track.id === trackId);
-  return format === "ass" ? index : included.length - 1 - index;
+  return included.length - 1 - included.findIndex((track) => track.id === trackId);
 }

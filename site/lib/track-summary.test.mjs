@@ -11,6 +11,7 @@ import {
   mergedFileName,
   trackTimeRange,
 } from "./track-summary.ts";
+import { stackedCuePlacement } from "./workbench.ts";
 
 const file = (filename) => ({ filename, origin: "file" });
 const timed = (offsetMs, ...ranges) => ({
@@ -56,16 +57,26 @@ describe("track summaries", () => {
     expect(adjacentLine(track, 3_000, 1)).toBeUndefined();
   });
 
-  test("stacks lines the way each export format does", () => {
+  test("counts the tracks below the same way for every export format", () => {
     const tracks = [
       { id: "a", enabled: true },
       { id: "off", enabled: false },
       { id: "b", enabled: true },
     ];
-    expect(linesBelow(tracks, "a", "srt")).toBe(1);
-    expect(linesBelow(tracks, "b", "vtt")).toBe(0);
-    expect(linesBelow(tracks, "a", "ass")).toBe(0);
-    expect(linesBelow(tracks, "b", "ass")).toBe(1);
+    expect(linesBelow(tracks, "a")).toBe(1);
+    expect(linesBelow(tracks, "b")).toBe(0);
+    expect(linesBelow([{ id: "only", enabled: true }], "only")).toBe(0);
+  });
+
+  test("previews the first track as the top line wherever the text is anchored", () => {
+    const cue = { startMs: 0, endMs: 1_000, text: "x" };
+    const tracks = ["a", "b"].map((id) => ({ id, enabled: true, cues: [cue] }));
+    const visible = tracks.map((track, trackIndex) => ({ track, trackIndex, cue, cueIndex: 0 }));
+    const y = (trackId, alignment) =>
+      stackedCuePlacement(tracks, visible, trackId, cue, 0, alignment).yPercent;
+    expect([y("a", "bottom-center"), y("b", "bottom-center")]).toEqual([70, 82]);
+    expect([y("a", "middle-center"), y("b", "middle-center")]).toEqual([38, 50]);
+    expect([y("a", "top-center"), y("b", "top-center")]).toEqual([18, 30]);
   });
 });
 

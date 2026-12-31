@@ -3,7 +3,7 @@ import type {
   BrowserTranscriptionSupport,
 } from "./browser-transcription";
 import { defaultCuePlacement } from "./editor-interaction";
-import { linesBelow, type ExportFormat } from "./track-summary";
+import { linesBelow } from "./track-summary";
 import type { SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track } from "./types";
 
@@ -176,27 +176,32 @@ export function visibleCuesAt(
 export function stackedCuePlacement(
   tracks: Track[],
   visible: VisibleCue[],
-  format: ExportFormat,
   trackId: string,
   cue: Cue,
   cueIndex: number,
   alignment: SubtitleStyle["alignment"] = "bottom-center",
 ) {
-  const height = linesBelow(tracks, trackId, format);
-  const below = tracks
-    .filter((track) => track.enabled && linesBelow(tracks, track.id, format) < height)
+  const top = alignment.startsWith("top");
+  const height = linesBelow(tracks, trackId);
+  // The tracks between this one and the edge its text hangs from: those above it at the top of
+  // the picture, those below it elsewhere. The first track stays the top line either way.
+  const nearerEdge = tracks
+    .filter((track) => {
+      const other = linesBelow(tracks, track.id);
+      return track.enabled && (top ? other > height : other < height);
+    })
     .flatMap((track) => {
       const active = visible.filter((item) => item.track.id === track.id);
       return active.length ? active.map((item) => item.cue.text.split("\n").length) : [1];
     });
   for (const item of visible) {
     if (item.track.id === trackId && item.cueIndex < cueIndex)
-      below.push(item.cue.text.split("\n").length);
+      nearerEdge.push(item.cue.text.split("\n").length);
   }
-  const stacked = defaultCuePlacement([...below, cue.text.split("\n").length]);
+  const stacked = defaultCuePlacement([...nearerEdge, cue.text.split("\n").length]);
   return {
     xPercent: alignment.endsWith("left") ? 4 : alignment.endsWith("right") ? 96 : 50,
-    yPercent: alignment.startsWith("top")
+    yPercent: top
       ? 100 - stacked.yPercent
       : alignment.startsWith("middle")
         ? Math.max(4, stacked.yPercent - 32)
