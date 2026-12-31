@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use webvtt_block::{WebVttBlockKind, webvtt_block_kind};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Cue {
     start_ms: u64,
@@ -204,7 +206,7 @@ fn parse_webvtt(text: &str) -> ParsedSubtitle {
     let mut warnings = Vec::new();
 
     for block in split_blocks(body) {
-        if block.starts_with("NOTE") || block.starts_with("STYLE") || block.starts_with("REGION") {
+        if webvtt_block_kind(block) != WebVttBlockKind::Cue {
             continue;
         }
         let lines: Vec<&str> = block.lines().collect();
@@ -1447,6 +1449,26 @@ mod tests {
         assert_eq!(parsed.cues[0].start_ms, 1000);
         assert_eq!(parsed.cues[0].end_ms, 2250);
         assert_eq!(parsed.cues[0].text, "Hello");
+    }
+
+    #[test]
+    fn webvtt_keyword_prefixed_identifiers_stay_cues() {
+        let parsed = parse_subtitle_bytes(
+            b"WEBVTT\n\nNOTES-1\n00:00:01.000 --> 00:00:02.000\nHello\n\nSTYLED\n00:00:03.000 --> 00:00:04.000\nWorld\n\nREGION5\n00:00:05.000 --> 00:00:06.000\nThird\n",
+        );
+        let texts: Vec<&str> = parsed.cues.iter().map(|cue| cue.text.as_str()).collect();
+        assert_eq!(texts, ["Hello", "World", "Third"]);
+        assert!(parsed.warnings.is_empty());
+    }
+
+    #[test]
+    fn webvtt_keyword_prefixed_identifiers_coexist_with_metadata_blocks() {
+        let parsed = parse_subtitle_bytes(
+            b"WEBVTT\n\nNOTE retained comment\n\nNOTE\nsecond comment\n\nSTYLE\n::cue { color: lime; }\n\nREGION\nid:fred\n\nplain\n00:00:01.000 --> 00:00:02.000\nPlain\n\nSTYLE labels\n00:00:03.000 --> 00:00:04.000\nStyle labels\n\nREGION notes\n00:00:05.000 --> 00:00:06.000\nRegion notes\n",
+        );
+        let texts: Vec<&str> = parsed.cues.iter().map(|cue| cue.text.as_str()).collect();
+        assert_eq!(texts, ["Plain", "Style labels", "Region notes"]);
+        assert!(parsed.warnings.is_empty());
     }
 
     #[test]

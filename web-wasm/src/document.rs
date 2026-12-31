@@ -1,3 +1,4 @@
+use super::webvtt_block::{WebVttBlockKind, webvtt_block_kind};
 use super::{
     clean_ass_text, decode_text, has_ass_section_heading, parse_timestamp, push_json_string,
     return_json,
@@ -172,7 +173,7 @@ fn parse_webvtt_document(text: &str) -> SubtitleDocument {
     document.vtt_header_lines = header_lines.map(str::to_string).collect();
 
     for block in split_blocks(body) {
-        if block.starts_with("NOTE") || block.starts_with("STYLE") || block.starts_with("REGION") {
+        if webvtt_block_kind(block) != WebVttBlockKind::Cue {
             document.vtt_blocks.push(block.to_string());
             continue;
         }
@@ -592,6 +593,46 @@ mod tests {
         assert_eq!(first.vtt_blocks, second.vtt_blocks);
         assert_eq!(first.cues, second.cues);
         assert!(serialized.contains("line:90% position:50%"));
+    }
+
+    fn identifiers(document: &SubtitleDocument) -> Vec<&str> {
+        document
+            .cues
+            .iter()
+            .map(|cue| cue.identifier.as_deref().unwrap_or_default())
+            .collect()
+    }
+
+    #[test]
+    fn webvtt_keyword_prefixed_identifiers_stay_cues() {
+        let input = "WEBVTT\n\nNOTES-1\n00:00:01.000 --> 00:00:02.000\nHello\n\nSTYLED\n00:00:03.000 --> 00:00:04.000\nWorld\n\nREGION5\n00:00:05.000 --> 00:00:06.000\nThird\n";
+        let (first, second, _) = roundtrip(input);
+        assert_eq!(identifiers(&first), ["NOTES-1", "STYLED", "REGION5"]);
+        assert!(first.vtt_blocks.is_empty());
+        assert!(first.warnings.is_empty());
+        assert_eq!(first.cues, second.cues);
+    }
+
+    #[test]
+    fn webvtt_keyword_prefixed_identifiers_coexist_with_metadata_blocks() {
+        let input = "WEBVTT\n\nNOTE retained comment\n\nNOTE\nsecond comment\n\nSTYLE\n::cue { color: lime; }\n\nREGION\nid:fred\n\nplain\n00:00:01.000 --> 00:00:02.000\nPlain\n\nSTYLE labels\n00:00:03.000 --> 00:00:04.000\nStyle labels\n\nREGION notes\n00:00:05.000 --> 00:00:06.000\nRegion notes\n\nNOTE\n00:00:07.000 --> 00:00:08.000\nNote as identifier\n";
+        let (first, second, _) = roundtrip(input);
+        assert_eq!(
+            identifiers(&first),
+            ["plain", "STYLE labels", "REGION notes", "NOTE"]
+        );
+        assert_eq!(
+            first.vtt_blocks,
+            [
+                "NOTE retained comment",
+                "NOTE\nsecond comment",
+                "STYLE\n::cue { color: lime; }",
+                "REGION\nid:fred",
+            ]
+        );
+        assert!(first.warnings.is_empty());
+        assert_eq!(first.vtt_blocks, second.vtt_blocks);
+        assert_eq!(first.cues, second.cues);
     }
 
     #[test]
