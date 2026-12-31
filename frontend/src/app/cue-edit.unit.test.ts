@@ -57,7 +57,7 @@ it('renames a speaker across clips in one undoable edit and exports the new labe
   })
   expect(renamed.document.tracks[0].label).toBe('Interview · Lina')
   expect(
-    exportSubtitleTrack(renamed.document, track.id, 'srt').text.match(/Lina: Hello/g),
+    exportSubtitleTrack(renamed.document, track.id, 'srt', undefined, true).text.match(/Lina: Hello/g),
   ).toHaveLength(2)
   expect(
     exportSubtitleTrack(renamed.document, track.id, 'webvtt').text.match(/<v Lina>Hello/g),

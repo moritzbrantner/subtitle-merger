@@ -45,7 +45,7 @@ Place the playhead inside a cue and set the text cursor where you want the new l
 
 **Shift track** changes every source time on that track by a signed number of milliseconds. In the browser version the separate preview offset still applies on top. **Fix overlaps** trims each earlier line to the next distinct start. Review that count before applying it to intentional overlaps. Both commands affect the entire selected track, even with a search active. Browser document edits require a subtitle source and saved drafts.
 
-Whisper can get stuck and repeat itself. The subtitle editor marks wording that comes back at least three times in a row, including loops of up to four lines, in generated and imported tracks. **Keep first** removes the later copies in one undoable step. **Keep all** hides the mark for real repetition such as a chorus. Each track is checked separately. Repetition inside a single line is not detected, and the merge tool does not show this notice. The detection lives in `repeatedRuns` in `site/shared/cue-tools.ts`.
+Whisper can get stuck and repeat itself. The subtitle editor marks wording that comes back at least three times in a row, including loops of up to four lines, in generated and imported tracks. **Keep first** removes the later copies in one undoable step, together with the lines that have exactly the same times in other unlocked tracks, such as translations. **Keep all** hides the mark for real repetition such as a chorus. Each track is checked separately. Repetition inside a single line is not detected, and the merge tool does not show this notice. The detection lives in `repeatedRuns` in `site/shared/cue-tools.ts`.
 
 ### Cue effects
 
@@ -65,7 +65,7 @@ The browser streams each dropped file once to the local backend. The default lim
 
 Enable **Identify speakers** for local diarization. Leave **Speaker count** on Auto or choose an expected count from 1 to 32. The native spectral detector estimates which voice is speaking. It can split one person into multiple labels or group different people together. It does not identify people by name or save a voice library.
 
-Open **Speaker index** beside the cue search field to see cue counts, assign a name to an unlabelled cue or rename a speaker across the selected track. Press Enter to apply or Escape to discard. Clear a cue’s speaker field to remove its label. Each track can be edited independently. SRT exports prefix the text with the name and WebVTT exports use voice annotations.
+Open **Speaker index** beside the cue search field to see cue counts, assign a name to an unlabelled cue or rename a speaker across the selected track. Press Enter to apply or Escape to discard. Clear a cue’s speaker field to remove its label. Each track can be edited independently. WebVTT and ASS exports store names apart from the text. SRT has no place for them, so names appear in front of the text only when you select **Write speaker names in front of the text** while exporting.
 
 API clients can submit `model`, `alignment`, `diarize`, optional `speakerCount` and repeated `targetLanguage` fields with the existing media ID. The first successful translation remains in `translationTrack` and any others appear in `additionalTranslationTracks`, in request order. Add supported choices to the generation form and backend validation together, then exercise the same generation and export flow.
 
@@ -76,6 +76,8 @@ Online translation uses Helsinki-NLP OPUS-MT models between English, German, Fre
 While subtitles are generated, the panel lists the steps with their elapsed time. Transcription, alignment, speaker detection and translation also show how much is done and estimate the time left. Loading models and reading the media cannot be measured. Model downloads show a percentage only online.
 
 **Word alignment** moves every line to its spoken words. Online it is off by default, because the model for English is a download of up to 0.4 GB and the one for another language up to 1.3 GB. It supports every spoken language in the list. After a run, the editor names lines whose words barely match the sound. Whisper may have misheard or invented those. To add a language, add a character-based wav2vec2 ONNX model to `site/public/alignment-worker.js`.
+
+The local application aligns every language with the English model, which also placed German test speech within a tenth of a second. With word alignment, it divides long passages into lines of at most 84 characters or seven seconds, at pauses, sentence ends and speaker changes. The rules live in `backend/src/generation/lines.rs`. It does not list doubtful lines.
 
 To identify speakers online, enable **Identify speakers** and choose a **Speaker model**. **pyannote 3.1** works right away. For **pyannote community-1**, accept its [terms](https://huggingface.co/pyannote/speaker-diarization-community-1) and paste a Hugging Face token with read access. The token goes only to Hugging Face and is not saved. The browser keeps the model, so you need the token once. That model accepts recordings of up to one hour. A line without a speaker means that no voice was found there, which often reveals text that Whisper invented during silence.
 

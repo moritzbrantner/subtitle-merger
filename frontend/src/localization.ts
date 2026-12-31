@@ -36,6 +36,7 @@ export type AppMessages = {
   gatedSpeakerModel: string
   fileName: string
   fileNameHint: string
+  exportSpeakerNames: string
   speakerCount: string
   diarizationHint: string
   addLanguage: string
@@ -174,6 +175,7 @@ const messages: Record<Locale, AppMessages> = {
     openSpeakerModel: 'Works right away. The first use downloads about 33 MB.',
     gatedSpeakerModel: 'Needs a Hugging Face token once. Up to one hour of audio.',
     fileName: 'File name',
+    exportSpeakerNames: 'Write speaker names in front of the text',
     fileNameHint: 'Keep it in the same folder as the video and players load it automatically.',
     speakerCount: 'Speaker count',
     diarizationHint: 'Diarization estimates voices. Review labels in the speaker index.',
@@ -330,6 +332,7 @@ const messages: Record<Locale, AppMessages> = {
     openSpeakerModel: 'Sofort nutzbar. Der erste Einsatz lädt etwa 33 MB.',
     gatedSpeakerModel: 'Braucht einmalig ein Hugging-Face-Token. Bis zu eine Stunde Ton.',
     fileName: 'Dateiname',
+    exportSpeakerNames: 'Sprechernamen vor den Text schreiben',
     fileNameHint: 'Im selben Ordner wie das Video laden Player die Datei automatisch.',
     speakerCount: 'Sprecherzahl',
     diarizationHint:
@@ -489,6 +492,7 @@ const messages: Record<Locale, AppMessages> = {
     openSpeakerModel: 'Listo para usar. El primer uso descarga unos 33 MB.',
     gatedSpeakerModel: 'Requiere una vez un token de Hugging Face. Hasta una hora de audio.',
     fileName: 'Nombre del archivo',
+    exportSpeakerNames: 'Escribir el nombre de quien habla delante del texto',
     fileNameHint: 'En la misma carpeta que el vídeo, los reproductores lo cargan solos.',
     speakerCount: 'N.º de hablantes',
     diarizationHint: 'La detección de voces es aproximada. Revisa las etiquetas en el índice.',

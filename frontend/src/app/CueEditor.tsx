@@ -25,12 +25,12 @@ import { speakerIndex, type SpeakerEdit, type SubtitleDocument } from '../subtit
 import { clearCueStyle, cueOverrides } from '../subtitle-style'
 import {
   changeLines,
-  removeLines,
   splitLine,
   joinLines,
   cueCommand,
   type CueCommand,
   type CueItem,
+  type CueRowRef,
 } from './cue-edit'
 import { RepeatNotice } from './RepeatNotice'
 import { SpeakerField } from './SpeakerField'
@@ -212,6 +212,7 @@ export function CueEditor({
   ignoredRepeats: string[]
   ignoreRepeat: (key: string) => void
   editTrack: (track: EditorProps['track']) => void
+  removeLines: (rows: CueRowRef[]) => void
   setMasterStyle: (style: SubtitleStyle) => void
 }) {
   const [inspector, setInspector] = useState<'style' | 'effects' | 'speakers' | 'tools'>()
@@ -581,7 +582,7 @@ export function CueEditor({
           onShow={() => go(repeat.index)}
           onKeepFirst={() => {
             const end = repeat.index + repeat.length
-            editTrack(removeLines(track, orderedRows.slice(repeat.index + repeat.period, end)))
+            props.removeLines(orderedRows.slice(repeat.index + repeat.period, end))
           }}
           onIgnore={() => ignoreRepeat(repeat.key)}
         />
