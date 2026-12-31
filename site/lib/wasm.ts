@@ -1,4 +1,4 @@
-import { assStyle, assDialogueText, defaultStyle } from "../shared/subtitle-style";
+import { assStyle, assDialogueText, defaultStyle, type SubtitleStyle } from "../shared/subtitle-style";
 import type { ExportFormat } from "./track-summary";
 import type {
   ParsedSubtitle,
@@ -387,7 +387,11 @@ export async function mergeSubtitleCues(
   );
 }
 
-function encodeMergeTracks(tracks: Track[], format: MergeFormat): Uint8Array {
+function encodeMergeTracks(
+  tracks: Track[],
+  format: MergeFormat,
+  masterStyle: SubtitleStyle,
+): Uint8Array {
   const encoder = new TextEncoder();
   const prepared = tracks.map((track) => ({
     track,
@@ -403,6 +407,7 @@ function encodeMergeTracks(tracks: Track[], format: MergeFormat): Uint8Array {
               cue.placement?.yPercent,
               cue.effects,
               cue.endMs - cue.startMs,
+              masterStyle,
             )
           : cue.text,
       ),
@@ -474,7 +479,7 @@ export async function mergeTracks(
   if (selected.length === 0) {
     throw new Error("Enable at least one subtitle track before merging.");
   }
-  const bytes = encodeMergeTracks(selected, format);
+  const bytes = encodeMergeTracks(selected, format, masterStyle);
   const wasm = await loadWasm();
   const inputPtr = wasm.allocate(bytes.byteLength);
   if (bytes.byteLength > 0 && inputPtr === 0) {

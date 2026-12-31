@@ -1,4 +1,4 @@
-import { previewStyle, resolveStyle, type SubtitleStyle } from "../shared/subtitle-style";
+import { previewStyle, resolveStyle, srtFormatting, type SubtitleStyle } from "../shared/subtitle-style";
 import { formatShortClock, mergedFileName } from "../lib/track-summary";
 import type { Track } from "../lib/types";
 import type { MergeFormat } from "../lib/wasm";
@@ -54,8 +54,6 @@ export function MergePanel({
   // The ASS exporter stacks the first file at the bottom; the text formats write it first.
   const topToBottom = format === "ass" ? [...included].reverse() : included;
   const shownLines = format === "ass" ? [...lines].reverse() : lines;
-  const hasVisibleCodes = format === "ass"
-    && included.some((track) => track.cues.some((cue) => cue.text.search(formattingCode) >= 0));
 
   return (
     <section className="merge-panel" aria-labelledby="merge-heading">
@@ -103,7 +101,7 @@ export function MergePanel({
                       }
                       key={`${track.id}-${cueIndex}`}
                     >
-                      {format === "ass" ? cue.text : cue.text.replace(formattingCode, "")}
+                      {cue.text.replace(format === "ass" ? srtFormatting : formattingCode, "")}
                     </p>
                   ))
                 ) : (
@@ -151,11 +149,6 @@ export function MergePanel({
             <p className="merge-warning">
               {unsavedEditCount === 1 ? "1 edited line is" : `${unsavedEditCount} edited lines are`}
               {" not saved yet and will not be in the merged file. Press Save next to the line in “Edit a file”."}
-            </p>
-          ) : null}
-          {hasVisibleCodes ? (
-            <p className="merge-warning">
-              Some lines contain formatting codes such as &lt;i&gt;. An ASS file shows them as text. Choose SRT to avoid that.
             </p>
           ) : null}
           <p className="merge-note">
