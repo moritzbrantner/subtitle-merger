@@ -2,8 +2,9 @@ use std::collections::VecDeque;
 
 use super::{
     EbmlElement, Mp4Box, be_u16, be_u32, be_u64, build_mp4_sample_offsets, child_box,
-    ebml_elements, ebml_float, ebml_uint, expand_mp4_timings, mp4_boxes, parse_hdlr, parse_mdhd,
-    parse_mp4_sample_table, parse_mvhd_timescale, push_json_string, read_ebml_vint, return_json,
+    ebml_elements, ebml_float, ebml_uint, expand_mp4_timings, mp4_boxes, mp4_table_entries,
+    parse_hdlr, parse_mdhd, parse_mp4_sample_codec, parse_mp4_sample_table, parse_mvhd_timescale,
+    push_json_string, read_ebml_vint, return_json,
 };
 
 const HEADER_READ_BYTES: u32 = 32;
@@ -399,7 +400,9 @@ impl AudioDemux {
             .into_iter()
             .filter(|item| &item.kind == b"trak")
         {
-            if let Some(candidate) = plan_mp4_audio_track(bytes, trak, movie_timescale)? {
+            if let Some(candidate) =
+                plan_mp4_audio_track(bytes, trak, movie_timescale, self.file_len)?
+            {
                 plan = Some(candidate);
                 break;
             }
@@ -725,6 +728,7 @@ fn plan_mp4_audio_track(
     bytes: &[u8],
     trak: Mp4Box,
     movie_timescale: u64,
+    file_len: u64,
 ) -> Result<Option<Mp4AudioPlan>, String> {
     let Some(mdia) = child_box(bytes, trak, b"mdia") else {
         return Ok(None);
@@ -747,8 +751,7 @@ fn plan_mp4_audio_track(
     let Some(stbl) = child_box(bytes, minf, b"stbl") else {
         return Ok(None);
     };
-    let table = parse_mp4_sample_table(bytes, stbl);
-    if table.codec != "mp4a" {
+    if parse_mp4_sample_codec(bytes, stbl) != "mp4a" {
         return Ok(None);
     }
     let stsd = mp4_boxes(bytes, stbl.payload_start, stbl.end)
@@ -761,8 +764,9 @@ fn plan_mp4_audio_track(
         return Err("MP4 audio edit list cannot be applied without a movie timescale.".into());
     }
 
-    let offsets = build_mp4_sample_offsets(&table)
-        .map_err(|message| format!("MP4 AAC sample mapping failed: {message}"))?;
+    let failed = |message: String| format!("MP4 AAC sample mapping failed: {message}");
+    let table = parse_mp4_sample_table(bytes, stbl, file_len).map_err(failed)?;
+    let offsets = build_mp4_sample_offsets(&table).map_err(failed)?;
     let timings = expand_mp4_timings(&table, offsets.len());
     let mut chunks = Vec::with_capacity(offsets.len());
     for (index, (offset, size)) in offsets.into_iter().enumerate() {
@@ -810,42 +814,35 @@ fn parse_mp4_edit_list(bytes: &[u8], trak: Mp4Box) -> Result<Vec<Mp4Edit>, Strin
     if version > 1 {
         return Err(format!("MP4 edit list version {version} is not supported."));
     }
-    let count = be_u32(bytes, elst.payload_start + 4)
-        .ok_or_else(|| "MP4 edit list entry count is truncated.".to_string())?
-        as usize;
     let entry_size = if version == 1 { 20 } else { 12 };
-    let mut cursor = elst.payload_start + 8;
-    let mut edits = Vec::with_capacity(count);
+    let entries = mp4_table_entries(bytes, elst, 8, entry_size)
+        .map_err(|message| format!("MP4 edit list is corrupt: {message}."))?;
+    let mut edits = Vec::with_capacity(entries.len());
 
-    for _ in 0..count {
-        let end = cursor
-            .checked_add(entry_size)
-            .filter(|end| *end <= elst.end)
-            .ok_or_else(|| "MP4 edit list entry is truncated.".to_string())?;
+    for entry in entries {
         let (segment_duration, media_time, rate_offset) = if version == 1 {
             (
-                be_u64(bytes, cursor)
-                    .ok_or_else(|| "MP4 edit duration is truncated.".to_string())?,
-                be_u64(bytes, cursor + 8)
+                be_u64(entry, 0).ok_or_else(|| "MP4 edit duration is truncated.".to_string())?,
+                be_u64(entry, 8)
                     .map(|value| value as i64)
                     .ok_or_else(|| "MP4 edit media time is truncated.".to_string())?,
-                cursor + 16,
+                16,
             )
         } else {
             (
-                be_u32(bytes, cursor)
+                be_u32(entry, 0)
                     .map(u64::from)
                     .ok_or_else(|| "MP4 edit duration is truncated.".to_string())?,
-                be_u32(bytes, cursor + 4)
+                be_u32(entry, 4)
                     .map(|value| (value as i32) as i64)
                     .ok_or_else(|| "MP4 edit media time is truncated.".to_string())?,
-                cursor + 8,
+                8,
             )
         };
-        let rate_integer = be_u16(bytes, rate_offset)
+        let rate_integer = be_u16(entry, rate_offset)
             .map(|value| value as i16)
             .ok_or_else(|| "MP4 edit media rate is truncated.".to_string())?;
-        let rate_fraction = be_u16(bytes, rate_offset + 2)
+        let rate_fraction = be_u16(entry, rate_offset + 2)
             .map(|value| value as i16)
             .ok_or_else(|| "MP4 edit media rate is truncated.".to_string())?;
         if rate_integer != 1 || rate_fraction != 0 {
@@ -858,7 +855,6 @@ fn parse_mp4_edit_list(bytes: &[u8], trak: Mp4Box) -> Result<Vec<Mp4Edit>, Strin
             segment_duration,
             media_time,
         });
-        cursor = end;
     }
 
     Ok(edits)
@@ -1510,6 +1506,25 @@ mod tests {
         assert_eq!(
             map_mp4_edit_timestamp_us(384_000, 48_000, 1_000, &edits),
             None
+        );
+    }
+
+    #[test]
+    fn mp4_edit_list_parser_rejects_entry_count_beyond_its_box() {
+        let mut elst_payload = vec![0, 0, 0, 0];
+        elst_payload.extend_from_slice(&u32::MAX.to_be_bytes());
+        let trak_bytes = mp4_box(b"trak", &mp4_box(b"edts", &mp4_box(b"elst", &elst_payload)));
+        let trak = mp4_boxes(&trak_bytes, 0, trak_bytes.len())
+            .into_iter()
+            .next()
+            .expect("trak");
+
+        assert_eq!(
+            parse_mp4_edit_list(&trak_bytes, trak),
+            Err(
+                "MP4 edit list is corrupt: the elst table declares 4294967295 entries but its box holds only 0."
+                    .to_string()
+            )
         );
     }
 
