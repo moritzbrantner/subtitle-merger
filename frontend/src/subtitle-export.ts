@@ -256,7 +256,15 @@ function serializeAss(cues: ExportCue[], master = defaultStyle) {
         0,
         0,
         '',
-        assDialogueText(cue.text, cue.overrides, cue.x, cue.y, cue.effects, cue.endMs - cue.startMs),
+        assDialogueText(
+          cue.text,
+          cue.overrides,
+          cue.x,
+          cue.y,
+          cue.effects,
+          cue.endMs - cue.startMs,
+          master,
+        ),
       ].join(','),
     )
   }

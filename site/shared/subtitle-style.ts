@@ -105,6 +105,9 @@ export function assStyle(name: string, style: SubtitleStyle, marginV: number) {
   ].join(',')
 }
 
+// ASS uses the selected font. Keep the text inside SRT font tags.
+export const srtFormatting = /<(\/?)([ibu])\s*>|<\/?font(?:\s[^<>]*)?>/gi
+
 export function assDialogueText(
   text: string,
   overrides: Overrides = {},
@@ -112,6 +115,7 @@ export function assDialogueText(
   y?: number,
   effects?: CueEffects,
   durationMs = 0,
+  master = defaultStyle,
 ) {
   const tags: string[] = []
   if (overrides.fontFamily) tags.push('fn' + cleanFont(overrides.fontFamily))
@@ -136,7 +140,22 @@ export function assDialogueText(
   if (fadeInMs || fadeOutMs) tags.push('fad(' + fadeInMs + ',' + fadeOutMs + ')')
   if (karaoke) tags.push('2c&H' + bgr(karaoke.pending) + '&')
   const prefix = tags.length ? '{\\' + tags.join('\\') + '}' : ''
-  const escape = (s: string) => s.replace(/[{}]/g, '\\$&').replace(/\r?\n/g, '\\N')
+  const { italic, bold, underline } = resolveStyle(master, overrides)
+  const inherited = { i: italic, b: bold, u: underline }
+  const depth = { i: 0, b: 0, u: 0 }
+  const escape = (s: string) =>
+    s
+      .replace(/[{}]/g, '\\$&')
+      .replace(/\r?\n/g, '\\N')
+      .replace(srtFormatting, (_, closing: string, name?: string) => {
+        if (!name) return ''
+        const tag = name.toLowerCase() as keyof typeof depth
+        if (inherited[tag]) return ''
+        const active = depth[tag] > 0
+        depth[tag] = Math.max(0, depth[tag] + (closing ? -1 : 1))
+        const enabled = depth[tag] > 0
+        return active === enabled ? '' : '{\\' + tag + Number(enabled) + '}'
+      })
   if (!karaoke) return prefix + escape(text)
   return (
     prefix +

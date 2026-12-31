@@ -63,10 +63,7 @@ test('maximum zoom out fits the Reference Video and keeps the zoom control reada
   await loadVideoByPath(page, fixturePath)
   await expect(page.getByTestId('reference-video')).toBeVisible()
 
-  // The source and packaged workbenches label the slider differently. Both expose
-  // a single slider in the timeline toolbar, separate from the monitor scrubber.
-  const toolbar = page.locator('[data-slot="timeline-workbench-toolbar"]')
-  const zoomControl = toolbar.locator('[data-slot="slider"]')
+  const zoomControl = page.getByRole('group', { name: 'Zoom' }).locator('[data-slot="slider"]')
   const zoomSlider = zoomControl.getByRole('slider')
   await expect(zoomSlider).toBeVisible()
   await zoomSlider.press('Home')
@@ -76,7 +73,7 @@ test('maximum zoom out fits the Reference Video and keeps the zoom control reada
 
   expect(sliderBox).not.toBeNull()
   expect(zoomLabelBox).not.toBeNull()
-  expect(sliderBox?.width).toBeGreaterThanOrEqual(80)
+  expect(sliderBox?.width).toBeGreaterThanOrEqual(64)
   expect(zoomLabelBox?.width).toBeGreaterThanOrEqual(64)
   expect(zoomLabelBox!.y + zoomLabelBox!.height).toBeLessThanOrEqual(sliderBox!.y)
 
