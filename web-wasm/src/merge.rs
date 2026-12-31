@@ -325,8 +325,10 @@ fn serialize_ass(tracks: &[MergeTrack]) -> String {
         .enumerate()
         .map(|(index, track)| ass_style_name(index, &track.title))
         .collect();
-    for (index, style) in style_names.iter().enumerate() {
-        let margin_v = 40 + index.saturating_mul(72);
+    // Styles are bottom aligned, so the last track sits lowest and the first track is the top
+    // line, as in the SRT and WebVTT output.
+    for (lines_below, style) in style_names.iter().rev().enumerate().rev() {
+        let margin_v = 40 + lines_below.saturating_mul(72);
         output.push_str(&format!(
             "Style: {style},Arial,54,&H00FFFFFF,&H000000FF,&H00101010,&H80000000,0,0,0,0,100,100,0,0,1,2,1,2,40,40,{margin_v},1\n"
         ));
@@ -574,5 +576,47 @@ mod tests {
         assert!(first.contains("Style: Track2_Deutsch"));
         assert!(first.contains("Dialogue: 0,0:00:01.00,0:00:03.00,Track1_English"));
         assert!(first.contains("Dialogue: 0,0:00:01.25,0:00:03.25,Track2_Deutsch"));
+    }
+
+    /// The bottom margin of every style, in the order the styles are written.
+    fn ass_bottom_margins(ass: &str) -> Vec<(String, u32)> {
+        ass.lines()
+            .filter_map(|line| line.strip_prefix("Style: "))
+            .map(|style| {
+                let fields: Vec<&str> = style.split(',').collect();
+                assert_eq!(fields[18], "2", "bottom alignment");
+                (fields[0].into(), fields[21].parse().expect("MarginV"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ass_stacks_the_first_track_on_top_like_srt_and_webvtt() {
+        let tracks = vec![
+            track("a.en", 0, &[(1_000, 3_000, "Good morning.")]),
+            track("a.de", 0, &[(1_000, 3_000, "Guten Morgen.")]),
+        ];
+        assert!(serialize_srt(&tracks).contains("Good morning.\nGuten Morgen."));
+        assert!(serialize_webvtt(&tracks).contains("Good morning.\nGuten Morgen."));
+        assert_eq!(
+            ass_bottom_margins(&serialize_ass(&tracks)),
+            vec![("Track1_aen".into(), 112), ("Track2_ade".into(), 40)]
+        );
+    }
+
+    #[test]
+    fn ass_margins_rise_from_the_last_track_without_gaps() {
+        let margins = |titles: &[&str]| -> Vec<u32> {
+            let tracks: Vec<MergeTrack> = titles
+                .iter()
+                .map(|title| track(title, 0, &[(0, 1_000, "x")]))
+                .collect();
+            ass_bottom_margins(&serialize_ass(&tracks))
+                .into_iter()
+                .map(|(_, margin)| margin)
+                .collect()
+        };
+        assert_eq!(margins(&["only"]), vec![40]);
+        assert_eq!(margins(&["top", "middle", "bottom"]), vec![184, 112, 40]);
     }
 }

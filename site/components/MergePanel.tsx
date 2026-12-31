@@ -50,10 +50,8 @@ export function MergePanel({
   onDownload,
 }: Props) {
   const included = tracks.filter((track) => track.enabled);
-  const lines = visibleCuesAt(tracks, positionMs, undefined);
-  // The ASS exporter stacks the first file at the bottom; the text formats write it first.
-  const topToBottom = format === "ass" ? [...included].reverse() : included;
-  const shownLines = format === "ass" ? [...lines].reverse() : lines;
+  // Every format writes the first file as the top line.
+  const shownLines = visibleCuesAt(tracks, positionMs, undefined);
 
   return (
     <section className="merge-panel" aria-labelledby="merge-heading">
@@ -108,10 +106,10 @@ export function MergePanel({
                   <p className="result-empty">No text at this time. Use “Next line” in step 2.</p>
                 )}
               </div>
-              {topToBottom.length > 1 ? (
+              {included.length > 1 ? (
                 <div className="result-order">
-                  <span>Top to bottom: {topToBottom.map((track) => track.title).join(", ")}</span>
-                  {topToBottom.length === 2 ? (
+                  <span>Top to bottom: {included.map((track) => track.title).join(", ")}</span>
+                  {included.length === 2 ? (
                     <button type="button" className="plain-button" onClick={onSwap}>
                       Swap top and bottom
                     </button>

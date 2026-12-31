@@ -21,7 +21,6 @@ import {
   clampCuePlacement,
   type CuePlacement,
 } from "../lib/editor-interaction";
-import type { ExportFormat } from "../lib/track-summary";
 import type { SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track } from "../lib/types";
 import {
@@ -53,7 +52,6 @@ type CueEditorOptions = {
   setError: Dispatch<SetStateAction<string>>;
   videoRef: RefObject<HTMLVideoElement | null>;
   positionMs: number;
-  exportFormat: ExportFormat;
   seek: (milliseconds: number) => void;
 };
 
@@ -72,7 +70,6 @@ export function useCueEditor({
   setError,
   videoRef,
   positionMs,
-  exportFormat,
   seek,
 }: CueEditorOptions) {
   const cueEditInFlightRef = useRef(false);
@@ -107,14 +104,13 @@ export function useCueEditor({
         stackedCuePlacement(
           tracks,
           visibleCuesAt(tracks, positionMs, undefined),
-          exportFormat,
           track.id,
           cue,
           selectedCue.cueIndex,
           cue.style?.alignment ?? masterStyle.alignment,
         ),
     };
-  }, [exportFormat, positionMs, selectedCue, tracks, masterStyle]);
+  }, [positionMs, selectedCue, tracks, masterStyle]);
 
   useEffect(() => {
     setDriftDraft(emptyDriftCorrectionDraft());

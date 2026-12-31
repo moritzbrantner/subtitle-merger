@@ -5,7 +5,7 @@ import { SubtitleSelectionBar } from "./SubtitleSelectionBar";
 import { VideoSubtitleCue } from "./VideoSubtitleCue";
 import type { CuePlacement } from "../lib/editor-interaction";
 import { formatClock } from "../lib/subtitles";
-import { adjacentLine, type ExportFormat } from "../lib/track-summary";
+import { adjacentLine } from "../lib/track-summary";
 import { resolveStyle, type SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track, VideoInspection } from "../lib/types";
 import {
@@ -24,7 +24,6 @@ type Props = {
   masterStyle: SubtitleStyle;
   tracks: Track[];
   positionMs: number;
-  exportFormat: ExportFormat;
   seek: (milliseconds: number) => void;
   visibleCues: VisibleCue[];
   selectedCue: CueSelection | undefined;
@@ -49,7 +48,6 @@ export function PreviewPanel({
   masterStyle,
   tracks,
   positionMs,
-  exportFormat,
   seek,
   visibleCues,
   selectedCue,
@@ -155,7 +153,6 @@ export function PreviewPanel({
                         stackedCuePlacement(
                           tracks,
                           visibleCues,
-                          exportFormat,
                           track.id,
                           cue,
                           cueIndex,

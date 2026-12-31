@@ -105,6 +105,22 @@ export function assStyle(name: string, style: SubtitleStyle, marginV: number) {
   ].join(',')
 }
 
+/**
+ * Gives the track styles of a merged ASS file the chosen look. The merge writer stacks the tracks
+ * upwards from the bottom edge, first track highest. Top-aligned text hangs from the top edge
+ * instead, so there the margins are turned around and the first track stays the top line.
+ */
+export function styleMergedAss(content: string, style: SubtitleStyle) {
+  const written = /^Style: ([^,\n]+),.*,(\d+),1$/gm
+  const margins = Array.from(content.matchAll(written), (match) => Number(match[2]))
+  const turned = style.alignment.startsWith('top')
+    ? Math.min(...margins) + Math.max(...margins)
+    : undefined
+  return content.replace(written, (_, name: string, margin: string) =>
+    assStyle(name, style, turned === undefined ? Number(margin) : turned - Number(margin)),
+  )
+}
+
 // ASS uses the selected font. Keep the text inside SRT font tags.
 export const srtFormatting = /<(\/?)([ibu])\s*>|<\/?font(?:\s[^<>]*)?>/gi
 

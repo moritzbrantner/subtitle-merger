@@ -1,4 +1,4 @@
-import { assStyle, assDialogueText, defaultStyle, type SubtitleStyle } from "../shared/subtitle-style";
+import { assDialogueText, defaultStyle, styleMergedAss, type SubtitleStyle } from "../shared/subtitle-style";
 import type { ExportFormat } from "./track-summary";
 import type {
   ParsedSubtitle,
@@ -499,12 +499,7 @@ export async function mergeTracks(
     }
     // Keep the WASM writer's track names, stacking margins and shifted timings.
     const content =
-      format === "ass"
-        ? payload.content.replace(
-            /^Style: ([^,\n]+),.*,(\d+),1$/gm,
-            (_, name: string, margin: string) => assStyle(name, masterStyle, Number(margin)),
-          )
-        : payload.content;
+      format === "ass" ? styleMergedAss(payload.content, masterStyle) : payload.content;
     return {
       content,
       extension: payload.extension,

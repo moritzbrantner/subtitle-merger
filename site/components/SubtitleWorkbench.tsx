@@ -237,7 +237,6 @@ export function SubtitleWorkbench() {
     setError,
     videoRef,
     positionMs,
-    exportFormat,
     seek,
   });
   const {
@@ -844,7 +843,6 @@ export function SubtitleWorkbench() {
           inspection={inspection}
           tracks={tracks}
           positionMs={positionMs}
-          exportFormat={exportFormat}
           seek={seek}
           visibleCues={visibleCues}
           selectedCue={selectedCue}
