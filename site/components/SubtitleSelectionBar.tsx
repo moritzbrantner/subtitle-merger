@@ -101,7 +101,7 @@ export function SubtitleSelectionBar({
     <div className="subtitle-selection-bar" aria-label="Selected subtitle controls">
       <div className="subtitle-selection-label">
         <strong>{trackTitle}</strong>
-        <span>Cue {cueIndex + 1}</span>
+        <span>Line {cueIndex + 1}. ASS exports keep this position.</span>
       </div>
       <div className="subtitle-position-controls" aria-label="Subtitle position">
         <PercentInput

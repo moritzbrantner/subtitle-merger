@@ -163,26 +163,34 @@ test('opens, generates, edits and exports subtitles through the application shel
 
   await expect(page.getByTestId('reference-video')).toBeVisible()
   await expect(page.getByRole('heading', { name: fixtureFilename })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Generate subtitles' })).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: 'Identify speakers' })).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Transcription settings' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Identify speakers' })).toHaveCount(0)
+  await page.getByText(/Missing AI models download automatically/).click()
+  await expect(page.getByText('Speaker identification is not included in this build.')).toBeVisible()
   await expect(page.getByText(/Missing AI models download automatically/)).toBeVisible()
   await page.getByRole('combobox', { name: 'Spoken language' }).selectOption('en')
 
-  const referenceAudioClip = page.locator(
-    `[data-slot="timeline-editor-clip"][aria-label="${fixtureFilename}"]`,
-  )
+  const referenceAudioClip = page
+    .locator('[data-slot="timeline-editor-clip"]')
+    .and(page.getByRole('button', { name: fixtureFilename, exact: true }))
   await expect(referenceAudioClip).toBeVisible()
   await expect(referenceAudioClip.locator('[data-slot="timeline-media-audio-waveform"]')).toBeVisible()
   await expect(referenceAudioClip.locator('[data-slot="timeline-media-audio-waveform-bar"]').first()).toBeVisible()
 
   await page.getByRole('button', { name: 'Generate subtitles', exact: true }).click()
   await expect(page.locator('.generation-panel').getByRole('status')).toContainText('Downloading required models')
-  await expect(page.getByRole('button', { name: 'Subtitle generation is running…' })).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Subtitle generation is running…' })).toBeVisible()
+  await expect(page.getByRole('progressbar', { name: 'Transcribing' })).toBeVisible()
   finishGeneration = true
 
-  const subtitleClip = page.locator('[data-slot="timeline-editor-clip"][role="button"][aria-label="Subtitles — EN"]')
+  const subtitleClip = page
+    .locator('[data-slot="timeline-editor-clip"]')
+    .and(page.getByRole('button', { name: 'Subtitles — EN', exact: true }))
   await expect(subtitleClip).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Transcribe', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Transcribe', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Generate subtitles', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Subtitles', exact: true }).click()
   const subtitlePreviewCue = page
     .getByTestId('subtitle-preview-cue')
     .filter({ hasText: 'Generated subtitle' })
@@ -222,7 +230,7 @@ test('opens, generates, edits and exports subtitles through the application shel
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const download = await downloadPromise
   const downloadPath = await download.path()
-  expect(download.suggestedFilename()).toBe('subtitles-en-en.srt')
+  expect(download.suggestedFilename()).toBe('acceptance-video.en.srt')
   expect(downloadPath).not.toBeNull()
   const exported = await readFile(downloadPath!, 'utf8')
   expect(exported).toContain('00:00:00,000 --> 00:00:01,500')

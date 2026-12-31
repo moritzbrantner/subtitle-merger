@@ -79,3 +79,12 @@ describe('loadReferenceVideoAudio', () => {
     })
   })
 })
+
+it('uses bounded local audio windows and delegates waveform analysis for each window', async () => {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL) => new Response(new Uint8Array([0])))
+  const metadataLoader = vi.fn(async () => ({ waveform: [0.2, 0.7] }))
+  const result = await loadReferenceVideoAudio({ ...source, audioUrl: '/audio' },
+    { durationMs: 200001, sampleCount: 4, fetcher, metadataLoader })
+  expect(fetcher.mock.calls.map(call => call[0])).toEqual(['/audio?start=0&length=100001', '/audio?start=100001&length=100000'])
+  expect(result.waveform).toEqual([0.2, 0.7, 0.2, 0.7])
+})

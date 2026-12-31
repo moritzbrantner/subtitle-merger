@@ -8,7 +8,10 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "frontend/**"
       - "web-wasm/**"
+      - "bun.lock"
+      - "scripts/build-pages.mjs"
       - "scripts/build-web-wasm.mjs"
       - "scripts/prepare-browser-transcription.mjs"
       - "scripts/check-pages.mjs"
@@ -31,8 +34,8 @@ jobs:
       CARGO_INCREMENTAL: 0
       NEXT_TELEMETRY_DISABLED: 1
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
@@ -44,11 +47,11 @@ jobs:
           bun-version: latest
       - name: Test Rust browser core
         run: cargo test --manifest-path web-wasm/Cargo.toml --locked
-      - name: Build Rust WebAssembly asset
-        run: bun run build:web-wasm
-      - name: Prepare pinned browser transcription runtime
-        run: bun run prepare:browser-transcription
-      - name: Install Pages dependencies
+      - name: Install wasm-pack
+        run: command -v wasm-pack || cargo install wasm-pack --version 0.14.0 --locked
+      - name: Install editor dependencies
+        run: bun install --frozen-lockfile
+      - name: Install merge tool dependencies
         working-directory: site
         run: bun install --frozen-lockfile
       - name: Test Pages state helpers
@@ -57,15 +60,16 @@ jobs:
       - name: Typecheck Pages site
         working-directory: site
         run: bun run typecheck
-      - name: Build static GitHub Pages export
-        working-directory: site
-        run: bun run build
+      - name: Build the editor and merge tool for GitHub Pages
+        env:
+          PAGES_BASE: /subtitle-merger/
+        run: bun run build:pages
       - name: Verify static export
         run: node scripts/check-pages.mjs
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: site/out
+          path: pages-dist
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

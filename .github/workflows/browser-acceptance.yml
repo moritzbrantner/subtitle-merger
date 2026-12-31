@@ -17,21 +17,21 @@ jobs:
       EDITOR_CORE_SOURCE: ${{ github.workspace }}/.source/editor-core
       TIMELINE_EDITOR_SOURCE: ${{ github.workspace }}/.source/timeline-editor
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out coding-tooling source dependency runtime
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: moritzbrantner/coding-tooling
           ref: c67d5b11de0576f96d484db5ac8060cc1655a007
           path: .source/coding-tooling
       - name: Check out editor-core source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: moritzbrantner/editor-core
           ref: 1a52e27ddacc5daa8b39713e9de8edd1c498c640
           path: .source/editor-core
       - name: Check out timeline-editor source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: moritzbrantner/timeline-editor
           ref: 716eb6b5c4a66a18c57e5d0507fdfdcd3a3a89f5
@@ -39,7 +39,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: latest
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
@@ -52,7 +52,7 @@ jobs:
       # Cached, time-boxed apt (skips image-provided packages) instead of a bare apt-get that
       # can stall on azure.archive.ubuntu.com.
       - name: Install FFmpeg and Chromium system dependencies
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@ce950447a1e0cbed601dc6d7b3e42fa0e53ab3c6 # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@2e5f88197cc3066427e75994677a8fc0074f9c55 # main
         with:
           packages: ffmpeg
           playwright_browsers: chromium
@@ -73,6 +73,12 @@ jobs:
         env:
           CAPTURE_UI_SCREENSHOT: "1"
         run: bunx playwright test e2e/pages-browser-generation.acceptance.spec.ts --config playwright.pages.config.ts --retries=0
+      - name: Install wasm-pack
+        run: command -v wasm-pack || cargo install wasm-pack --version 0.14.0 --locked
+      - name: Run published editor acceptance
+        run: bun run build:pages && bun run test:pages
+        env:
+          PAGES_BASE: /subtitle-merger/
       - name: Report active source revisions
         if: always()
         run: bun run source:status

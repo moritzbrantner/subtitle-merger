@@ -1,3 +1,5 @@
+import { assStyle, assDialogueText, defaultStyle } from "../shared/subtitle-style";
+import type { ExportFormat } from "./track-summary";
 import type {
   ParsedSubtitle,
   SubtitleQualityReport,
@@ -24,7 +26,7 @@ export type VideoInspectionProgress = {
   fileSize: number;
 };
 
-export type MergeFormat = "ass" | "srt" | "vtt";
+export type MergeFormat = ExportFormat;
 
 export type MergeResult = {
   content: string;
@@ -172,8 +174,7 @@ export async function analyzeSubtitleQuality(
   }
 }
 
-function encodeCueEdit(source: Uint8Array, edit: CueEdit): Uint8Array {
-  validateSource(source, "edit");
+function encodeEditRecord(edit: CueEdit): Uint8Array {
   validateCueIndex(edit.cueIndex);
   if (!Number.isSafeInteger(edit.startMs) || edit.startMs < 0) {
     throw new Error("Cue start time must be a non-negative integer number of milliseconds.");
@@ -186,7 +187,7 @@ function encodeCueEdit(source: Uint8Array, edit: CueEdit): Uint8Array {
   if (text.byteLength > 0xffff_ffff) {
     throw new Error("Cue text is too large for the current edit interface.");
   }
-  const length = 4 + source.byteLength + 4 + 8 + 8 + 4 + text.byteLength;
+  const length = 4 + 8 + 8 + 4 + text.byteLength;
   if (length > 0xffff_ffff) {
     throw new Error("This cue edit is too large for the current WebAssembly memory interface.");
   }
@@ -208,7 +209,6 @@ function encodeCueEdit(source: Uint8Array, edit: CueEdit): Uint8Array {
     offset += value.byteLength;
   };
 
-  buffer(source);
   u32(edit.cueIndex);
   u64(edit.startMs);
   u64(edit.endMs);
@@ -247,11 +247,22 @@ async function invokeDocumentTransform(
   }
 }
 
-export async function editSubtitleCue(
-  source: Uint8Array,
-  edit: CueEdit,
-): Promise<CueEditResult> {
-  const bytes = encodeCueEdit(source, edit);
+export async function editSubtitleCue(source: Uint8Array, edit: CueEdit): Promise<CueEditResult> {
+  return editSubtitleCues(source, [edit]);
+}
+
+export async function editSubtitleCues(source: Uint8Array, edits: CueEdit[]): Promise<CueEditResult> {
+  validateSource(source, "edit");
+  if (!edits.length) throw new Error("Select at least one cue.");
+  const records = edits.map(encodeEditRecord);
+  const bytes = new Uint8Array(records.reduce((sum, r) => sum + r.byteLength, 4 + source.byteLength));
+  new DataView(bytes.buffer).setUint32(0, source.byteLength, true);
+  bytes.set(source, 4);
+  let offset = 4 + source.byteLength;
+  for (const record of records) {
+    bytes.set(record, offset);
+    offset += record.byteLength;
+  }
   return invokeDocumentTransform(
     bytes,
     (wasm, ptr, len) => wasm.edit_subtitle_document(ptr, len),
@@ -376,12 +387,26 @@ export async function mergeSubtitleCues(
   );
 }
 
-function encodeMergeTracks(tracks: Track[]): Uint8Array {
+function encodeMergeTracks(tracks: Track[], format: MergeFormat): Uint8Array {
   const encoder = new TextEncoder();
   const prepared = tracks.map((track) => ({
     track,
     title: encoder.encode(track.title),
-    cues: track.cues.map((cue) => ({ cue, text: encoder.encode(cue.text) })),
+    cues: track.cues.map((cue) => ({
+      cue,
+      text: encoder.encode(
+        format === "ass" && cue.text.trim()
+          ? assDialogueText(
+              cue.text,
+              cue.style,
+              cue.placement?.xPercent,
+              cue.placement?.yPercent,
+              cue.effects,
+              cue.endMs - cue.startMs,
+            )
+          : cue.text,
+      ),
+    })),
   }));
   let length = 4;
   for (const item of prepared) {
@@ -440,12 +465,16 @@ function mergeFormatCode(format: MergeFormat) {
   }
 }
 
-export async function mergeTracks(tracks: Track[], format: MergeFormat): Promise<MergeResult> {
+export async function mergeTracks(
+  tracks: Track[],
+  format: MergeFormat,
+  masterStyle = defaultStyle,
+): Promise<MergeResult> {
   const selected = tracks.filter((track) => track.enabled);
   if (selected.length === 0) {
     throw new Error("Enable at least one subtitle track before merging.");
   }
-  const bytes = encodeMergeTracks(selected);
+  const bytes = encodeMergeTracks(selected, format);
   const wasm = await loadWasm();
   const inputPtr = wasm.allocate(bytes.byteLength);
   if (bytes.byteLength > 0 && inputPtr === 0) {
@@ -463,8 +492,16 @@ export async function mergeTracks(tracks: Track[], format: MergeFormat): Promise
     if (!payload.content || !payload.extension || !payload.mimeType) {
       throw new Error("Rust returned an incomplete merge result.");
     }
+    // Keep the WASM writer's track names, stacking margins and shifted timings.
+    const content =
+      format === "ass"
+        ? payload.content.replace(
+            /^Style: ([^,\n]+),.*,(\d+),1$/gm,
+            (_, name: string, margin: string) => assStyle(name, masterStyle, Number(margin)),
+          )
+        : payload.content;
     return {
-      content: payload.content,
+      content,
       extension: payload.extension,
       mimeType: payload.mimeType,
     };

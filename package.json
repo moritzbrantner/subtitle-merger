@@ -19,6 +19,8 @@
     "build:frontend": "bun run --cwd frontend build",
     "build:web-wasm": "node scripts/build-web-wasm.mjs",
     "build:site": "bun run build:web-wasm && bun run prepare:browser-transcription && bun run --cwd site build",
+    "build:pages": "bun run build:web-wasm && bun run prepare:browser-transcription && node scripts/build-pages.mjs",
+    "test:pages": "bunx playwright test e2e/pages-editor.acceptance.spec.ts --config playwright.pages-editor.config.ts --retries=0",
     "check": "bun run check:boundaries && bun run test:startup && bun run --cwd frontend lint && bun run --cwd frontend test && bun run build:frontend && cargo check --manifest-path backend/Cargo.toml && cargo test --manifest-path backend/Cargo.toml && cargo test --manifest-path web-wasm/Cargo.toml --locked",
     "source:checkouts": "node scripts/source-checkouts.mjs",
     "source:verify-graph": "bash scripts/source-deps verify-graph",
@@ -31,19 +33,25 @@
     "test:backend": "cargo test --manifest-path backend/Cargo.toml",
     "test:web-wasm": "cargo test --manifest-path web-wasm/Cargo.toml --locked",
     "acceptance:fixture": "bun e2e/prepare-acceptance-video.ts",
-    "test:acceptance": "bun run acceptance:fixture && bunx playwright test e2e/application-flow.acceptance.spec.ts e2e/reference-video-audio.acceptance.spec.ts --config playwright.acceptance.config.ts --retries=0",
+    "test:acceptance": "bun run acceptance:fixture && bunx playwright test e2e/application-flow.acceptance.spec.ts e2e/timeline-zoom.spec.ts e2e/reference-video-audio.acceptance.spec.ts --config playwright.acceptance.config.ts --retries=0",
     "test:e2e:video-load": "bun run acceptance:fixture && bunx playwright test e2e/video-import.spec.ts e2e/subtitle-sibling-import.spec.ts --config playwright.acceptance.config.ts --retries=0",
     "e2e:fixture": "bun e2e/prepare-real-video.ts",
     "test:e2e": "bun run e2e:fixture && bunx playwright test",
-    "prepare:browser-transcription": "node scripts/prepare-browser-transcription.mjs"
+    "prepare:browser-transcription": "node scripts/prepare-browser-transcription.mjs",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix ."
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1"
+    "@playwright/test": "1.66.1",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000"
   },
   "overrides": {
-    "@moritzbrantner/ui": "1.1.0"
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#8f04c397b79c033b745f7d929948049eee5e9e10",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#4478b4a27929d96b8c1864589584e9a177f648e9"
   },
   "trustedDependencies": [
-    "@moenarch/editor-core"
+    "@moenarch/editor-core",
+    "@moritzbrantner/ui"
   ]
 }

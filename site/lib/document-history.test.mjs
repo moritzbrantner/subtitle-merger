@@ -1,61 +1,47 @@
 import { expect, test } from "bun:test";
+import { createHistory, recordTracks, restoreTracks } from "./document-history.ts";
 
-import {
-  recordAcceptedDocument,
-  redoAcceptedDocument,
-  undoAcceptedDocument,
-} from "./document-history.ts";
-
-function bytes(value) {
-  return new TextEncoder().encode(value);
+function file(text) {
+  return { id: text, sourceBytes: new TextEncoder().encode(text), cues: [{ text }] };
 }
 
-function text(value) {
-  return new TextDecoder().decode(value);
-}
-
-test("undo and redo traverse accepted document states deterministically", () => {
-  const a = bytes("A");
-  const b = bytes("B");
-  const c = bytes("C");
-
-  let history = recordAcceptedDocument(undefined, a);
-  history = recordAcceptedDocument(history, b);
-
-  const undo = undoAcceptedDocument(history, c);
-  expect(undo).toBeDefined();
-  expect(text(undo.source)).toBe("B");
-
-  const undoAgain = undoAcceptedDocument(undo.history, undo.source);
-  expect(undoAgain).toBeDefined();
-  expect(text(undoAgain.source)).toBe("A");
-
-  const redo = redoAcceptedDocument(undoAgain.history, undoAgain.source);
-  expect(redo).toBeDefined();
-  expect(text(redo.source)).toBe("B");
+test("undo and redo restore source bytes and the matching cues, order and offsets", () => {
+  const a = file("A");
+  const b = file("B");
+  const first = recordTracks(createHistory(), [a, b]);
+  const edited = recordTracks(first, [b, { ...a, offsetMs: 200 }]);
+  const removed = recordTracks(edited, [b]);
+  const undo = restoreTracks(removed, "undo");
+  expect(undo.tracks).toEqual(edited.tracks);
+  expect(undo.tracks[1].sourceBytes).toBe(a.sourceBytes);
+  const undoAgain = restoreTracks(undo, "undo");
+  expect(undoAgain.tracks).toEqual(first.tracks);
+  expect(restoreTracks(undoAgain, "redo").tracks).toEqual(edited.tracks);
 });
 
-test("a new accepted edit clears the redo branch", () => {
-  const a = bytes("A");
-  const b = bytes("B");
-  const c = bytes("C");
-
-  const history = recordAcceptedDocument(recordAcceptedDocument(undefined, a), b);
-  const undo = undoAcceptedDocument(history, c);
-  expect(undo).toBeDefined();
-  expect(undo.history.redo).toHaveLength(1);
-
-  const branched = recordAcceptedDocument(undo.history, undo.source);
-  expect(branched.redo).toHaveLength(0);
+test("only a real edit clears the redo branch", () => {
+  const a = file("A");
+  const history = recordTracks(createHistory([a]), [file("B")]);
+  const undo = restoreTracks(history, "undo");
+  expect(recordTracks(undo, [a])).toBe(undo);
+  expect(recordTracks(undo, [file("C")]).redo).toHaveLength(0);
 });
 
 test("history keeps only the newest twenty accepted states", () => {
-  let history;
-  for (let index = 0; index < 25; index += 1) {
-    history = recordAcceptedDocument(history, bytes(String(index)));
-  }
-
+  let history = createHistory();
+  for (let i = 0; i < 25; i++) history = recordTracks(history, [file(String(i))]);
   expect(history.undo).toHaveLength(20);
-  expect(text(history.undo[0])).toBe("5");
-  expect(text(history.undo[19])).toBe("24");
+  expect(history.undo[0].tracks[0].id).toBe("4");
+});
+
+test("master edits and cue edits use the same history without duplicating source bytes", () => {
+  const track = file("A");
+  const first = createHistory([track]);
+  const second = recordTracks(first, first.tracks, { ...first.masterStyle, fontSize: 68 });
+  const third = recordTracks(second, [{ ...track, cues: [{ text: "A", style: { bold: true } }] }]);
+  const undo = restoreTracks(third, "undo");
+  expect(undo.masterStyle.fontSize).toBe(68);
+  expect(undo.tracks[0]).toBe(track);
+  expect(restoreTracks(undo, "undo").masterStyle).toBe(first.masterStyle);
+  expect(restoreTracks(undo, "redo").tracks[0].cues[0].style).toEqual({ bold: true });
 });

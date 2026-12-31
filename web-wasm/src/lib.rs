@@ -52,6 +52,12 @@ pub extern "C" fn allocate(len: u32) -> u32 {
     Box::into_raw(bytes) as *mut u8 as u32
 }
 
+/// Frees a buffer returned by [`allocate`] or by one of the JSON-returning exports.
+///
+/// # Safety
+///
+/// `ptr` and `len` must describe exactly one live buffer handed out by this module,
+/// and the buffer must not be used or freed again afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn deallocate(ptr: u32, len: u32) {
     if ptr == 0 || len == 0 {
@@ -64,6 +70,13 @@ pub unsafe extern "C" fn deallocate(ptr: u32, len: u32) {
     }
 }
 
+/// Inspects video container bytes and returns a packed `(len << 32) | ptr` JSON buffer.
+///
+/// # Safety
+///
+/// `ptr` and `len` must describe a readable buffer (for example from [`allocate`]) that
+/// stays valid and unmodified for the duration of the call; `ptr == 0` or `len == 0`
+/// is treated as empty input.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn inspect_video(ptr: u32, len: u32) -> u64 {
     let bytes = unsafe { input_bytes(ptr, len) };
@@ -71,6 +84,11 @@ pub unsafe extern "C" fn inspect_video(ptr: u32, len: u32) -> u64 {
     return_json(video_inspection_json(&inspection))
 }
 
+/// Parses subtitle bytes and returns a packed `(len << 32) | ptr` JSON buffer.
+///
+/// # Safety
+///
+/// Same contract as [`inspect_video`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn parse_subtitle(ptr: u32, len: u32) -> u64 {
     let bytes = unsafe { input_bytes(ptr, len) };
@@ -167,7 +185,7 @@ fn parse_webvtt(text: &str) -> ParsedSubtitle {
         .trim_start_matches('\u{feff}')
         .strip_prefix("WEBVTT")
         .unwrap_or(text)
-        .trim_start_matches(|c| c == ' ' || c == '\t' || c == '\n');
+        .trim_start_matches([' ', '\t', '\n']);
     let mut cues = Vec::new();
     let mut warnings = Vec::new();
 
@@ -348,14 +366,14 @@ fn decode_text(bytes: &[u8]) -> String {
     }
     if bytes.starts_with(&[0xff, 0xfe]) {
         let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         return String::from_utf16_lossy(&units);
     }
     if bytes.starts_with(&[0xfe, 0xff]) {
         let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
             .collect();
         return String::from_utf16_lossy(&units);
@@ -831,11 +849,10 @@ fn decode_mp4_sample(codec: &str, sample: &[u8]) -> Vec<String> {
 }
 
 fn units_to_ms(units: u64, timescale: u64) -> u64 {
-    if timescale == 0 {
-        0
-    } else {
-        units.saturating_mul(1000) / timescale
-    }
+    units
+        .saturating_mul(1000)
+        .checked_div(timescale)
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Copy)]

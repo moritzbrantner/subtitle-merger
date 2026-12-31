@@ -7,25 +7,28 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "typecheck": "tsc -b",
     "test": "vitest run",
+    "test:unit": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@moenarch/editor-core": "github:moritzbrantner/editor-core#e238e171c27e7dafb7db085430a19ebf67f8fb1b",
-    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#c0ba59d566b66ba5fba7039bc593f022b1d8efa6",
-    "@moritzbrantner/ui": "^1.1.0",
+    "@moenarch/editor-core": "github:moritzbrantner/editor-core#8f04c397b79c033b745f7d929948049eee5e9e10",
+    "@moritzbrantner/timeline-editor": "github:moritzbrantner/timeline-editor#573031e1aabf8281c583aa423fb036ffda2d11fd",
+    "@moritzbrantner/ui": "github:moritzbrantner/ui#4478b4a27929d96b8c1864589584e9a177f648e9",
+    "lucide-react": "1.96.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "@types/node": "24.19.4",
-    "@types/react": "19.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
-    "oxlint": "1.95.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "oxlint": "1.99.0",
     "typescript": "6.0.3",
-    "vite": "8.4.0",
+    "vite": "8.4.6",
     "vitest": "4.1.12"
   }
 }

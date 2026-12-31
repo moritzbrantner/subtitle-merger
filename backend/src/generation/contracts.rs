@@ -61,8 +61,12 @@ pub(super) fn phase_for_event(event: &TranscriptionProgressEvent) -> Option<JobP
         | TranscriptionProgressEvent::ModelReuse { task, .. } => Some(phase_for_task(*task)),
         TranscriptionProgressEvent::TranslationLegStart { .. }
         | TranscriptionProgressEvent::TranslationLegEnd { .. } => Some(JobPhase::Translating),
-        TranscriptionProgressEvent::Failure { task: Some(task), .. }
-        | TranscriptionProgressEvent::Cancelled { task: Some(task), .. } => Some(phase_for_task(*task)),
+        TranscriptionProgressEvent::Failure {
+            task: Some(task), ..
+        }
+        | TranscriptionProgressEvent::Cancelled {
+            task: Some(task), ..
+        } => Some(phase_for_task(*task)),
         _ => None,
     }
 }
@@ -106,7 +110,10 @@ mod tests {
             (TranscriptionProgressTask::Asr, JobPhase::Transcribing),
             (TranscriptionProgressTask::Alignment, JobPhase::Aligning),
             (TranscriptionProgressTask::Diarization, JobPhase::Diarizing),
-            (TranscriptionProgressTask::Translation, JobPhase::Translating),
+            (
+                TranscriptionProgressTask::Translation,
+                JobPhase::Translating,
+            ),
             (TranscriptionProgressTask::Output, JobPhase::WritingOutput),
         ] {
             assert_eq!(phase_for_task(task), phase);

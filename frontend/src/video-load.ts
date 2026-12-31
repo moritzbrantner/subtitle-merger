@@ -3,6 +3,7 @@ import {
   type TimelineTextFormat,
   type TimelineTextItemData,
 } from '@moritzbrantner/timeline-editor/text'
+
 import type { SubtitleAsset } from './subtitle-session'
 
 export type LoadWarning = {
@@ -11,6 +12,9 @@ export type LoadWarning = {
 }
 
 export type LoadedVideo = {
+  frameRate?: number
+  hasAudio?: boolean
+  audioUrl?: string
   id: string
   filename: string
   stem: string
@@ -60,6 +64,12 @@ function parseLoadedVideo(value: unknown): LoadedVideo {
     id: readString(value, 'id'),
     filename: readString(value, 'filename'),
     stem: readString(value, 'stem'),
+    frameRate:
+      typeof value.frameRate === 'number' && value.frameRate > 0 && value.frameRate <= 1000
+        ? value.frameRate
+        : undefined,
+    hasAudio: typeof value.hasAudio === 'boolean' ? value.hasAudio : undefined,
+    audioUrl: typeof value.audioUrl === 'string' ? value.audioUrl : undefined,
     mediaUrl: readString(value, 'mediaUrl'),
     mimeType: readString(value, 'mimeType'),
   }
@@ -120,14 +130,23 @@ export async function readApiError(response: Response): Promise<string> {
 }
 
 export async function requestVideoLoad(
-  path: string,
+  source: string | File,
   fetcher: Fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<VideoLoadResponse> {
-  const response = await fetcher('/api/video-loads', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ path: path.trim() }),
-  })
+  const response =
+    typeof source === 'string'
+      ? await fetcher('/api/video-loads', {
+          method: 'POST',
+          signal,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: source.trim() }),
+        })
+      : await fetcher('/api/media-imports?' + new URLSearchParams({ filename: source.name }), {
+          method: 'POST',
+          signal,
+          body: source,
+        })
 
   if (!response.ok) {
     throw new Error(await readApiError(response))
@@ -137,7 +156,15 @@ export async function requestVideoLoad(
   return parseVideoLoadResponse(value)
 }
 
-function toTimelineTextFormat(format: string): TimelineTextFormat | undefined {
+export function releaseMedia(media: LoadedVideo) {
+  // Only imported media carries an audio URL; media opened by path is not owned by the editor.
+  if (!media.audioUrl) { return }
+  void fetch('/api/media/' + encodeURIComponent(media.id), {
+    method: 'DELETE', keepalive: true,
+  }).catch((error) => console.warn('Media cleanup failed', error))
+}
+
+export function toTimelineTextFormat(format: string): TimelineTextFormat | undefined {
   switch (format) {
     case 'ass':
     case 'ssa':
@@ -179,8 +206,44 @@ async function loadSubtitleAsset(
     }
   }
 
-  const text = await response.text()
+  return parseSubtitleAsset(subtitle, await response.text(), videoDurationMs)
+}
 
+export function importCaptions(file: File, text: string, durationMs: number) {
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  const result = parseSubtitleAsset(
+    {
+      id: crypto.randomUUID(),
+      filename: file.name,
+      infixTitle: file.name.replace(/\.[^.]+$/, ''),
+      format: extension === 'vtt' ? 'webvtt' : (extension ?? ''),
+      mimeType: file.type,
+      mediaUrl: '',
+      textUrl: '',
+    },
+    text,
+    durationMs,
+  )
+  if (!result.asset) {
+    throw new Error(result.warnings.map((w) => w.message).join(' '))
+  }
+  return result.asset
+}
+
+const languageNames = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' })
+
+/** Reads "de" from "movie.de.srt" or "movie.de.forced.srt", but nothing from "movie.cut.srt". */
+export function filenameLanguage(filename: string) {
+  const [, ...parts] = filename.toLowerCase().split('.').slice(0, -1)
+  const suffixes = parts.slice(-2).reverse()
+  return suffixes.find((part) => /^[a-z]{2,3}(-[a-z]{2,4})?$/.test(part) && languageNames.of(part))
+}
+
+function parseSubtitleAsset(
+  subtitle: LoadedSubtitle,
+  text: string,
+  videoDurationMs: number,
+): { asset?: SubtitleAsset; warnings: LoadWarning[] } {
   try {
     const parsed = parseTimelineText(text, {
       format: toTimelineTextFormat(subtitle.format),
@@ -194,16 +257,14 @@ async function loadSubtitleAsset(
 
     if (parsed.cues.length === 0) {
       return {
-        warnings: [
-          ...warnings,
-          { filename: subtitle.filename, message: 'subtitle file has no cues' },
-        ],
+        warnings: [...warnings, { filename: subtitle.filename, message: 'subtitle file has no cues' }],
       }
     }
 
     const data: TimelineTextItemData = {
       mediaType: 'text',
       format: parsed.format,
+      language: filenameLanguage(subtitle.filename),
       text,
       cues: parsed.cues,
       styles: parsed.styles,

@@ -6,17 +6,17 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "bun test ./lib/document-history.test.mjs ./lib/timeline-edit.test.mjs ./lib/quality-view.test.mjs ./lib/drift-view.test.mjs ./lib/browser-generation.test.mjs ./lib/editor-interaction.test.mjs",
+    "test": "bun test ./lib/document-history.test.mjs ./lib/timeline-edit.test.mjs ./lib/quality-view.test.mjs ./lib/drift-view.test.mjs ./lib/browser-generation.test.mjs ./lib/editor-interaction.test.mjs ./lib/track-summary.test.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.4.6",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
-    "@types/react": "19.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "typescript": "6.0.3"
   }

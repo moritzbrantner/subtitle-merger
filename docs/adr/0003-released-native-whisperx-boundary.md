@@ -10,6 +10,8 @@ The Git dependency keeps the declared `0.1.14` version requirement as an additio
 
 `.coding-tooling.source-deps.json` is reserved for additional transitive source overrides when a specific cross-repository task genuinely needs them. It is empty by default. Native WhisperX owns its own audio source-development closure, so Subtitle Merger does not automatically patch the entire audio repository for ordinary application work.
 
+When the selected Native WhisperX revision needs unreleased audio crates, the root `Cargo.toml` patches exactly those crates to the audio revision that Native WhisperX pins. Percentages for transcription steps are the current case. Such a patch must be gone before a release.
+
 The source graph must remain exact and reproducible. Source-mode evidence is implementation evidence, not release evidence.
 
 ## Release mode

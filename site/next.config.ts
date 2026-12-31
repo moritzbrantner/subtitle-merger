@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const isGitHubActions = process.env.GITHUB_ACTIONS === "true";
-const basePath = isGitHubActions ? "/subtitle-merger" : "";
+// The merge tool is published below the editor; see scripts/build-pages.mjs.
+const basePath = process.env.SITE_BASE_PATH ?? (isGitHubActions ? "/subtitle-merger/merge" : "");
 
 const nextConfig: NextConfig = {
   output: "export",

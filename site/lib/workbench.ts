@@ -2,7 +2,24 @@ import type {
   BrowserTranscriptionModel,
   BrowserTranscriptionSupport,
 } from "./browser-transcription";
+import { defaultCuePlacement } from "./editor-interaction";
+import { linesBelow, type ExportFormat } from "./track-summary";
+import type { SubtitleStyle } from "../shared/subtitle-style";
 import type { Cue, Track } from "./types";
+
+/** Whole-track shifts are limited to a day either way. */
+export const maxOffsetMs = 86_400_000;
+
+// Unquantized encoder plus merged decoder of each onnx-community model.
+const modelDownloadSizes: Record<string, string> = {
+  "onnx-community/whisper-tiny": "150 MB",
+  "onnx-community/whisper-base": "290 MB",
+  "onnx-community/whisper-small": "970 MB",
+};
+
+export function modelDownloadSize(modelId: string) {
+  return modelDownloadSizes[modelId];
+}
 
 export type CueDraft = {
   startMs: string;
@@ -85,10 +102,10 @@ export function browserGenerationTitle(
   model: BrowserTranscriptionModel | undefined,
 ) {
   if (!support) {
-    return "Checking WebGPU…";
+    return "Checking this browser…";
   }
   if (!support.available) {
-    return "WebGPU unavailable";
+    return "Not available in this browser";
   }
   return model ? `Generate with ${model.label}` : "Select a Whisper model";
 }
@@ -98,12 +115,12 @@ export function browserGenerationDescription(
   model: BrowserTranscriptionModel | undefined,
 ) {
   if (!support) {
-    return "Checking whether this browser can run local transcription.";
+    return "Checking whether this browser can turn speech into subtitles.";
   }
   if (!support.available) {
     return support.reason;
   }
-  return model?.description ?? "Choose a reviewed browser Whisper model.";
+  return model?.description ?? "Choose a Whisper model.";
 }
 
 export function formatByteCount(bytes: number) {
@@ -129,11 +146,13 @@ export function visibleCuesAt(
     if (sourcePosition < 0) {
       return [];
     }
-    const cueIndex = track.cues.findIndex(
-      (cue) => cue.startMs <= sourcePosition && sourcePosition < cue.endMs,
-    );
-    const cue = track.cues[cueIndex];
-    return cue ? [{ track, trackIndex, cue, cueIndex }] : [];
+    const matches: VisibleCue[] = [];
+    track.cues.forEach((cue, cueIndex) => {
+      if (cue.startMs <= sourcePosition && sourcePosition < cue.endMs) {
+        matches.push({ track, trackIndex, cue, cueIndex });
+      }
+    });
+    return matches;
   });
   if (
     !inlineCueEdit
@@ -151,4 +170,36 @@ export function visibleCuesAt(
   return track && cue
     ? [...active, { track, trackIndex, cue, cueIndex: inlineCueEdit.cueIndex }]
     : active;
+}
+
+/** Where a cue appears in the preview until it is moved by hand, in the order the export uses. */
+export function stackedCuePlacement(
+  tracks: Track[],
+  visible: VisibleCue[],
+  format: ExportFormat,
+  trackId: string,
+  cue: Cue,
+  cueIndex: number,
+  alignment: SubtitleStyle["alignment"] = "bottom-center",
+) {
+  const height = linesBelow(tracks, trackId, format);
+  const below = tracks
+    .filter((track) => track.enabled && linesBelow(tracks, track.id, format) < height)
+    .flatMap((track) => {
+      const active = visible.filter((item) => item.track.id === track.id);
+      return active.length ? active.map((item) => item.cue.text.split("\n").length) : [1];
+    });
+  for (const item of visible) {
+    if (item.track.id === trackId && item.cueIndex < cueIndex)
+      below.push(item.cue.text.split("\n").length);
+  }
+  const stacked = defaultCuePlacement([...below, cue.text.split("\n").length]);
+  return {
+    xPercent: alignment.endsWith("left") ? 4 : alignment.endsWith("right") ? 96 : 50,
+    yPercent: alignment.startsWith("top")
+      ? 100 - stacked.yPercent
+      : alignment.startsWith("middle")
+        ? Math.max(4, stacked.yPercent - 32)
+        : stacked.yPercent,
+  };
 }

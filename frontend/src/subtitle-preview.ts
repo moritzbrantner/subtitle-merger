@@ -1,18 +1,22 @@
 import {
   getTimelineTextCuesAt,
-  getTimelineTextStyleForCue,
   type TimelineTextAlignment,
   type TimelineTextCue,
-  type TimelineTextStyle,
 } from '@moritzbrantner/timeline-editor/text'
+
+import { effectFrame, type EffectCue } from '../../site/shared/cue-effects'
+import { resolveStyle, type SubtitleStyle } from '../../site/shared/subtitle-style'
 import type { SubtitleDocument } from './subtitle-session'
+import { cueOverrides } from './subtitle-style'
 
 export type ActiveSubtitlePreviewCue = {
   key: string
   trackId: string
   trackLabel: string
-  cue: TimelineTextCue
-  style?: TimelineTextStyle
+  elapsed: number
+  opacity: number
+  cue: TimelineTextCue & EffectCue
+  style: SubtitleStyle
   alignment: TimelineTextAlignment
 }
 
@@ -34,16 +38,24 @@ export function getActiveSubtitlePreviewCues(
 
       const offsetMs = Math.max(0, currentTimeMs - item.startMs)
       return getTimelineTextCuesAt(data, offsetMs).map((cue, index) => {
-        const style = getTimelineTextStyleForCue(data, cue)
+        const elapsed = offsetMs - cue.startMs
+        const { point, opacity } = effectFrame(
+          (cue as EffectCue).effects,
+          elapsed,
+          cue.endMs - cue.startMs,
+        )
+        const style = resolveStyle(document.masterStyle, cueOverrides(data, cue))
         const cueIdentity = cue.id ?? `${cue.startMs}-${cue.endMs}-${index}`
 
         return {
           key: `${track.id}-${item.id}-${cueIdentity}`,
           trackId: track.id,
           trackLabel: track.label,
-          cue,
+          elapsed,
+          opacity,
+          cue: point ? { ...cue, positionX: point.xPercent, positionY: point.yPercent } : cue,
           style,
-          alignment: cue.alignment ?? style?.alignment ?? 'bottom-center',
+          alignment: style.alignment,
         }
       })
     }),

@@ -35,7 +35,7 @@ function AnchorFields({
       <span className={styles.anchorTitle}>{title}</span>
       <div className={styles.fields}>
         <label className={styles.field}>
-          <span>Subtitle source ms</span>
+          <span>Time in the file (ms)</span>
           <input
             type="number"
             min="0"
@@ -46,7 +46,7 @@ function AnchorFields({
           />
         </label>
         <label className={styles.field}>
-          <span>Reference video ms</span>
+          <span>Right time (ms)</span>
           <input
             type="number"
             min="0"
@@ -79,27 +79,26 @@ export function DriftCorrectionPanel({
     || !draft.second.referenceMs;
 
   return (
-    <section className={styles.panel} aria-labelledby="drift-correction-heading">
-      <div className={styles.heading}>
-        <div>
-          <strong id="drift-correction-heading">Two-anchor drift correction</strong>
+    <details className={styles.panel}>
+      <summary className={styles.heading}>
+        <span>
+          <strong>Fix a file that drifts further apart over time</strong>
           <small>
-            Map two source subtitle points to where they should occur in the reference video.
+            Give the right time for one early and one late line of {trackTitle}. All other lines are stretched to match.
           </small>
-        </div>
-        <small>{trackTitle}</small>
-      </div>
+        </span>
+      </summary>
 
       <div className={styles.anchors}>
         <AnchorFields
-          title="First anchor"
+          title="Early line (Anchor 1)"
           anchor="first"
           values={draft.first}
           disabled={disabled}
           onChange={onChange}
         />
         <AnchorFields
-          title="Second anchor"
+          title="Late line (Anchor 2)"
           anchor="second"
           values={draft.second}
           disabled={disabled}
@@ -109,7 +108,8 @@ export function DriftCorrectionPanel({
 
       <div className={styles.footer}>
         <p className={styles.note}>
-          Pause the reference video at the correct time, then use Anchor 1 or Anchor 2 on a cue row to capture that cue&apos;s source start and the current playhead. Rust applies one linear timing transform to the accepted source document. The existing {trackOffsetMs >= 0 ? "+" : ""}{trackOffsetMs} ms whole-track offset stays separate and is not baked into the source file.
+          To fill these in, move the preview to the moment a line should start, then press Anchor 1 or Anchor 2 next to that line in the table.
+          {trackOffsetMs !== 0 ? ` The shift of ${trackOffsetMs} ms from step 2 is added on top.` : ""}
         </p>
         <div className={styles.actions}>
           <button type="button" disabled={busy} onClick={onClear}>Clear</button>
@@ -126,9 +126,9 @@ export function DriftCorrectionPanel({
 
       {!sourceAvailable ? (
         <p className="quality-status">
-          Drift correction needs the retained source subtitle document. Embedded tracks remain read-only until extraction retains that document.
+          Not available for text that comes from inside a video.
         </p>
       ) : null}
-    </section>
+    </details>
   );
 }
