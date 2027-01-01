@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "oxlint": "1.99.0",
+    "oxlint": "1.100.0",
     "oxlint-tsgolint": "7.1.2000"
   },
   "overrides": {
